@@ -1,0 +1,11 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>1.0.0.0</Version>
+    <Author>Forensax</Author>
+    <Name>城内以太之晶</Name>
+    <Punchline>自动寻路并开启本城尚未共鸣的以太之晶。</Punchline>
+    <Description>需要 vnavmesh。输入 /cityaether 开始，/cityaether stop 停止，/cityaether list 查看进度。</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefaultItemExcludes>$(DefaultItemExcludes);probe/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>
