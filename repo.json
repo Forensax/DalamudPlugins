@@ -1,0 +1,22 @@
+[
+  {
+    "Author": "Forensax",
+    "Name": "城内以太之晶",
+    "InternalName": "CityAether",
+    "AssemblyVersion": "1.0.0.0",
+    "Punchline": "自动寻路并开启本城尚未共鸣的以太之晶。",
+    "Description": "需要 vnavmesh。输入 /cityaether 开始，/cityaether stop 停止，/cityaether list 查看进度。",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "Tags": [
+      "以太之晶",
+      "寻路"
+    ],
+    "RepoUrl": "https://github.com/Forensax/CityAether",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/Forensax/CityAether/releases/download/v1.0.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/CityAether/releases/download/v1.0.0.0/latest.zip",
+    "LastUpdate": 1797673074
+  }
+]

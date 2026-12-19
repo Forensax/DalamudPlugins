@@ -2,7 +2,16 @@
 
 适用于国服卫月 API 15，依赖 vnavmesh。已按 vnavmesh CN 0.9.5.0 的 IPC 编译。
 
-将发布包解压到固定目录。在卫月设置的实验性功能中，把 CityAether.dll 添加到开发插件加载位置，保存后在插件安装器的开发插件中启用。先确认 vnavmesh 已启用。
+## 卫月安装
+
+1. 输入 `/xlsettings`，在「实验性功能」的第三方插件仓库中添加以下地址，勾选启用并保存。
+
+   ```text
+   https://raw.githubusercontent.com/Forensax/CityAether/master/repo.json
+   ```
+
+2. 输入 `/xlplugins`，搜索「城内以太之晶」并安装，确认 vnavmesh 已启用。
+3. 在城内输入 `/cityaether list` 查看进度。若已加载开发版，请先停用开发版，避免重复加载。
 
 | 命令 | 操作 |
 | --- | --- |
