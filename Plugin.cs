@@ -32,11 +32,13 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IDataManager data;
     private readonly IChatGui chat;
     private readonly IPluginLog log;
-    private record Point(uint Id, uint Zone, Vector3 Pos, string Name, uint Next = 0);
+    private record Point(uint Id, uint Zone, Vector3 Pos, string Name, uint Next = 0, uint EventId = 0);
     private readonly List<Point> points = new();
     private readonly HashSet<Point> failed = new();
     private Point? target;
     private uint zone;
+    private bool wind;
+    private string Complete => wind ? "本区野外风脉泉已全部开启，任务奖励另计。" : "本城晶体已全部开启。";
     private bool active, moving, interacting;
     private long nextTick, deadline, lastMove;
     private Vector3 lastPos;
@@ -57,21 +59,51 @@ public sealed class Plugin : IDalamudPlugin
         this.data = data;
         this.chat = chat;
         this.log = log;
-        commands.AddHandler(Command, new CommandInfo(Run) { HelpMessage = "开启本城晶体。list 查看进度，stop 停止。" });
+        commands.AddHandler(Command, new CommandInfo(Run) { HelpMessage = "城内开启晶体，野外开启风脉泉。list 查看进度，stop 停止。" });
         framework.Update += Update;
     }
 
     private void Say(string message) => chat.Print("[城内以太之晶] " + message);
-    private static unsafe bool Open(uint id) => UIState.Instance()->IsAetheryteUnlocked(id);
+    private static unsafe bool Open(Point p) => p.EventId != 0
+        ? FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance()->IsAetherCurrentUnlocked(p.Id)
+        : UIState.Instance()->IsAetheryteUnlocked(p.Id);
     private bool Nav(string key) => pi.GetIpcSubscriber<bool>("vnavmesh." + key).InvokeFunc();
     private bool Busy() => Nav("Path.IsRunning") || Nav("SimpleMove.PathfindInProgress");
 
-    private void LoadCity()
+    private void LoadArea()
     {
         points.Clear();
         failed.Clear();
         zone = client.TerritoryType;
+        var set = data.GetExcelSheet<AetherCurrentCompFlgSet>().FirstOrDefault(s => s.Territory.RowId == zone);
+        wind = set.RowId != 0;
+        if (wind)
+        {
+            ReadCurrents(set, data.GetExcelSheet<Level>());
+            return;
+        }
         ReadMap(data.GetExcelSheet<Aetheryte>(), path => data.GetFile<LgbFile>(path));
+    }
+
+    private void ReadCurrents(AetherCurrentCompFlgSet set, IEnumerable<Level> levels)
+    {
+        // The unlock flag uses AetherCurrent.RowId, while the live object uses EObj.RowId.
+        var remaining = new HashSet<uint>();
+        foreach (var current in set.AetherCurrents)
+            if (current.RowId != 0 && current.Value.Quest.RowId == 0)
+                remaining.Add(current.RowId);
+        if (remaining.Count == 0) return;
+
+        foreach (var level in levels)
+        {
+            if (level.Type != 45 || level.Territory.RowId != zone ||
+                !level.Object.TryGetValue<EObj>(out var obj) || !remaining.Remove(obj.Data.RowId)) continue;
+            var map = Dalamud.Utility.MapUtil.WorldToMap(new Vector2(level.X, level.Z), level.Map.Value);
+            points.Add(new(obj.Data.RowId, zone, new(level.X, level.Y, level.Z),
+                $"风脉泉 (X {map.X:F1}, Y {map.Y:F1})", EventId: obj.RowId));
+            if (remaining.Count == 0) return;
+        }
+        throw new InvalidOperationException("风脉泉地图数据不完整");
     }
 
     private void ReadMap(IEnumerable<Aetheryte> sheet, Func<string, LgbFile?> load)
@@ -103,7 +135,7 @@ public sealed class Plugin : IDalamudPlugin
             throw new InvalidOperationException("地图晶体数据不完整");
     }
 
-    private Point[] Pending() => points.Where(p => p.Id != 0 && !Open(p.Id)).ToArray();
+    private Point[] Pending() => points.Where(p => p.Id != 0 && !Open(p)).ToArray();
 
     private void Run(string command, string args)
     {
@@ -119,10 +151,10 @@ public sealed class Plugin : IDalamudPlugin
                 default: Say("/cityaether 开始，list 查看进度，stop 停止。"); return;
             }
             if (!client.IsLoggedIn || objects.LocalPlayer == null) { Say("请先登录角色。"); return; }
-            if (!active) LoadCity();
-            if (points.Count == 0) { Say("此处没有受支持的城内晶体。"); return; }
+            if (!active) LoadArea();
+            if (points.Count == 0) { Say(wind ? "本区没有可直接共鸣的野外风脉泉。" : "此处没有可开启的晶体或风脉泉。"); return; }
             var left = Pending();
-            if (left.Length == 0) { Say("本城晶体已全部开启。"); return; }
+            if (left.Length == 0) { Say(Complete); return; }
             if (args.Trim().Equals("list", StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var area in left.GroupBy(p => p.Zone))
@@ -134,7 +166,8 @@ public sealed class Plugin : IDalamudPlugin
             active = true;
             deadline = Now + 90000;
             nextTick = 0;
-            Say($"本城还有 {left.Length} 个晶体。输入 /cityaether stop 停止。");
+            Say((wind ? $"本区还有 {left.Length} 个野外风脉泉。" : $"本城还有 {left.Length} 个晶体。") +
+                "输入 /cityaether stop 停止。");
         }
         catch (Exception e) { Error(e); }
     }
@@ -205,7 +238,7 @@ public sealed class Plugin : IDalamudPlugin
             Finish();
             return;
         }
-        if (target is { Id: > 0 } done && Open(done.Id))
+        if (target is { Id: > 0 } done && Open(done))
         {
             Say($"已开启「{done.Name}」。");
             Finish();
@@ -230,7 +263,7 @@ public sealed class Plugin : IDalamudPlugin
         if (target == null)
         {
             var left = Pending();
-            if (left.Length == 0) { Stop("本城晶体已全部开启。"); return; }
+            if (left.Length == 0) { Stop(Complete); return; }
             var local = left.Where(p => p.Zone == zone && !failed.Contains(p));
             var exits = points.Where(p => p.Zone == zone && p.Next != 0 && !failed.Contains(p)
                 && left.Any(q => q.Zone == p.Next && !failed.Contains(q)));
@@ -254,8 +287,10 @@ public sealed class Plugin : IDalamudPlugin
         var p = target;
         if (p.Id != 0 && Vector3.Distance(pos, p.Pos) < 5)
         {
-            var obj = objects.FirstOrDefault(o => o.ObjectKind == ObjectKind.Aetheryte &&
-                o.BaseId == p.Id && o.IsTargetable && Vector3.Distance(pos, o.Position) < 3.3f);
+            var obj = objects.FirstOrDefault(o =>
+                (p.EventId != 0 ? o.ObjectKind == ObjectKind.EventObj && o.BaseId == p.EventId
+                                : o.ObjectKind == ObjectKind.Aetheryte && o.BaseId == p.Id) &&
+                o.IsTargetable && Vector3.Distance(pos, o.Position) < 3.3f);
             if (obj != null)
             {
                 if (moving || route != null) { ResetPath(); nextTick = Now + 400; return; }
@@ -280,7 +315,7 @@ public sealed class Plugin : IDalamudPlugin
             moving = true;
             lastPos = pos;
             lastMove = Now;
-            deadline = Now + 180000;
+            deadline = Now + (wind ? 600000 : 180000);
             return;
         }
         if (Vector3.Distance(pos, lastPos) > 1) { lastPos = pos; lastMove = Now; }
