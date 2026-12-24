@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+.tools/
+.cache/
+.envs/
+dist/
+*.user
+*.suo

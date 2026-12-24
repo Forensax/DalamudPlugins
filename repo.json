@@ -1,0 +1,20 @@
+[
+  {
+    "Author": "Forensax",
+    "Name": "NPC 导航",
+    "InternalName": "NpcNavigator",
+    "AssemblyVersion": "0.1.0.0",
+    "Punchline": "查看当前地图 NPC，点击即可通过 Navex 自动寻路。",
+    "Description": "依赖 Navex。支持查看附近及当前地图 NPC 列表，按名称搜索，一键选中或自动寻路前往。使用 /npcnav 打开主界面。",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "RepoUrl": "https://github.com/Forensax/NpcNavigator",
+    "Tags": ["NPC", "导航", "寻路", "Navex"],
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/Forensax/NpcNavigator/releases/download/v0.1.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/NpcNavigator/releases/download/v0.1.0.0/latest.zip",
+    "LastUpdate": 1798119057,
+    "Changelog": "首个版本：支持附近 NPC 实时列表、当前地图全部 NPC 列表、名称搜索、一键选中以及调用 Navex 自动寻路。"
+  }
+]
