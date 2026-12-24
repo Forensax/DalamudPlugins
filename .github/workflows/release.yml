@@ -133,9 +133,10 @@ jobs:
           }
           python @argsList
           if (-not (git diff --quiet pluginmaster.json)) {
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git config user.name "Forensax"
+            git config user.email "54001830+Forensax@users.noreply.github.com"
             git add pluginmaster.json
             git commit -m "chore: 发布 ${{ steps.meta.outputs.internal_name }} v${{ steps.meta.outputs.version }}"
+            git pull --rebase origin main
             git push origin main
           }
