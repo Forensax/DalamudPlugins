@@ -1,10 +1,10 @@
 # QuestNav CN · 任务导航
 
-国服《最终幻想 XIV》卫月插件。按任务列表顺序查找当前地图的目标，交给 vnavmesh 寻路，到达设定距离后停止。对话、接取、提交和剧情播放均由玩家操作。
+国服《最终幻想 XIV》卫月插件。按任务列表顺序查找当前地图的目标，交给 Navex 寻路，到达设定距离后停止。对话、接取、提交和剧情播放均由玩家操作。
 
 ## 安装
 
-需要国服卫月 API 15 和已启用的 [vnavmesh CN](https://github.com/AtmoOmen/ffxiv_navmesh-cn)。本版按本机卫月 15.0.4.2 和 vnavmesh CN 0.9.5.0 的接口构建。
+需要国服卫月 API 15 和已启用的 [Navex](https://github.com/AtmoOmen/Navex)。在 AtmoOmen 插件源中搜索「Navex」即可安装。本版按国服卫月 15.0.4.2 构建，使用 Navex 1.0.1.0 至 1.0.3.0 的计划接口。
 
 1. 在卫月设置的自定义插件仓库中添加下方地址。
 2. 打开 `/xlplugins`，搜索「任务导航」并安装。
@@ -34,4 +34,4 @@ https://raw.githubusercontent.com/Forensax/QuestNavCN/main/repo.json
 dotnet build -c Release
 ```
 
-安装包位于 `bin/Release/QuestNavCN/latest.zip`。当前为预览版，已完成构建和安装包检查，游戏内导航尚待实测。
+安装包位于 `bin/Release/QuestNavCN/latest.zip`。

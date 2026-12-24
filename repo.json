@@ -3,18 +3,18 @@
     "Author": "Forensax",
     "Name": "任务导航",
     "InternalName": "QuestNavCN",
-    "AssemblyVersion": "0.1.0.0",
+    "AssemblyVersion": "0.2.0.0",
     "Punchline": "一键前往当前地图的任务目标或旗标。",
-    "Description": "依赖 vnavmesh CN。/qnav 导航，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。",
+    "Description": "依赖 Navex。/qnav 导航，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "RepoUrl": "https://github.com/Forensax/QuestNavCN",
     "Tags": ["任务", "导航", "寻路"],
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/Forensax/QuestNavCN/releases/download/v0.1.0.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Forensax/QuestNavCN/releases/download/v0.1.0.0/latest.zip",
-    "LastUpdate": 1797931587,
-    "Changelog": "首个预览版本。支持当前地图任务目标、旗标导航、手动停止、卡住重试及中文设置。"
+    "DownloadLinkInstall": "https://github.com/Forensax/QuestNavCN/releases/download/v0.2.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/QuestNavCN/releases/download/v0.2.0.0/latest.zip",
+    "LastUpdate": 1798114180,
+    "Changelog": "切换至 Navex 寻路。按计划 ID 管理任务和旗标导航，停止时仅释放插件自身发起的计划。"
   }
 ]

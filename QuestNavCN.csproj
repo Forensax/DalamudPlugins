@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.0</Version>
+    <Version>0.2.0.0</Version>
     <Author>Forensax</Author>
     <Name>任务导航</Name>
     <Punchline>一键前往当前地图的任务目标或旗标。</Punchline>
-    <Description>依赖 vnavmesh CN。/qnav 导航，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。</Description>
+    <Description>依赖 Navex。/qnav 导航，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

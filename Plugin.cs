@@ -23,7 +23,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IPluginLog log;
     private readonly Configuration config;
     private readonly TargetFinder finder;
-    private readonly Navmesh nav;
+    private readonly Navex nav;
     private bool settingsOpen;
     private Session? active;
     private long nextUpdate;
@@ -42,9 +42,8 @@ public sealed class Plugin : IDalamudPlugin
         public Vector3 ProgressPosition { get; set; }
         public bool Fly { get; set; }
         public bool Retried { get; set; }
-        public CancellationTokenSource? Cancellation { get; set; }
-        public Task<List<Vector3>>? Plan { get; set; }
-        public Vector3? Endpoint { get; set; }
+        public ulong PlanId { get; set; }
+        public bool Moving { get; set; }
     }
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IFramework framework,
@@ -62,7 +61,7 @@ public sealed class Plugin : IDalamudPlugin
         config = pi.GetPluginConfig() as Configuration ?? new Configuration();
         config.StopDistance = float.IsFinite(config.StopDistance) ? Math.Clamp(config.StopDistance, 1, 10) : 3;
         finder = new TargetFinder(client, objects, data);
-        nav = new Navmesh(pi);
+        nav = new Navex(pi);
 
         if (!commands.AddHandler(Command, new CommandInfo(HandleCommand)
             { HelpMessage = "前往任务目标。flag 前往旗标，stop 停止，config 设置。" }))
@@ -122,7 +121,7 @@ public sealed class Plugin : IDalamudPlugin
 
         if (!nav.Ready)
         {
-            Say("vnavmesh 寻路网格尚未就绪。");
+            Say("Navex 寻路网格尚未就绪。");
             return;
         }
 
@@ -136,9 +135,9 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         Stop();
-        if (nav.Busy)
+        if (nav.CurrentPlanId != 0)
         {
-            Say("vnavmesh 正在执行其他导航。");
+            Say("Navex 正在执行其他导航。");
             return;
         }
 
@@ -221,101 +220,140 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        if (session.Endpoint is { } endpoint)
+        if (session.Moving)
         {
-            if (Vector3.DistanceSquared(session.ProgressPosition, player.Position) >= 1)
-            {
-                session.ProgressPosition = player.Position;
-                session.LastProgress = now;
-            }
-
-            if (!nav.IsFollowing(endpoint) || now - session.LastProgress >= 8_000)
-                Retry(session, "移动中断或角色卡住。");
+            TrackMovement(session, player.Position, now);
             return;
         }
 
-        if (session.Plan is not { } task)
+        if (session.PlanId == 0)
         {
             BeginPlan(session, player.Position, now);
             return;
         }
 
-        if (!task.IsCompleted)
+        var (state, destination) = nav.GetPlanInfo(session.PlanId);
+        if (state == NavexPlanState.Planning)
         {
             if (now >= session.PlanUntil)
                 Retry(session, "计算路径超时。");
             return;
         }
 
-        if (task.IsCanceled)
+        if (state is NavexPlanState.Canceled or NavexPlanState.UserCanceled or NavexPlanState.Invalid)
         {
-            Retry(session, "路径计算已取消。");
+            Stop("Navex 导航计划已取消或失效。");
             return;
         }
 
-        var route = task.GetAwaiter().GetResult();
-        ReleasePlan(session);
-        if (route.Count == 0 || route.Any(point => !IsFinite(point)) || !HasArrived(session, route[^1]))
+        if (state != NavexPlanState.Ready || destination is not { } endpoint || !HasArrived(session, endpoint))
         {
             Retry(session, "没有找到可到达目标的完整路径。");
             return;
         }
 
-        if (nav.Busy)
+        if (nav.CurrentPlanId != 0)
         {
-            Stop("vnavmesh 正在执行其他导航。");
+            Stop("Navex 正在执行其他导航。");
             return;
         }
 
-        var travelEndpoint = route[^1];
-        nav.Move(route, session.Fly);
-        session.Endpoint = travelEndpoint;
+        if (!nav.Execute(session.PlanId))
+        {
+            Retry(session, "Navex 未能开始移动。");
+            return;
+        }
+
+        session.Moving = true;
         session.ProgressPosition = player.Position;
         session.LastProgress = now;
         if (config.UseSpeedActions && !conditions[ConditionFlag.Mounted] && !session.Fly)
             UseSpeedAction(player);
     }
 
+    private void TrackMovement(Session session, Vector3 position, long now)
+    {
+        var current = nav.CurrentPlanId;
+        if (current == session.PlanId)
+        {
+            if (Vector3.DistanceSquared(session.ProgressPosition, position) >= 1)
+            {
+                session.ProgressPosition = position;
+                session.LastProgress = now;
+            }
+
+            if (now - session.LastProgress < 8_000)
+                return;
+
+            if (nav.GetPlanInfo(session.PlanId).State == NavexPlanState.Paused)
+            {
+                session.LastProgress = now;
+                return;
+            }
+
+            Retry(session, "移动中断或角色卡住。");
+            return;
+        }
+
+        if (current != 0)
+        {
+            Stop("Navex 已由其他导航接管。");
+            return;
+        }
+
+        var state = nav.GetPlanInfo(session.PlanId).State;
+        if (state is NavexPlanState.Canceled or NavexPlanState.UserCanceled or NavexPlanState.Invalid)
+        {
+            Stop("Navex 导航计划已取消或失效。");
+            return;
+        }
+
+        Retry(session, state == NavexPlanState.Arrived ? "角色停在设定距离之外。" : "移动中断或角色卡住。");
+    }
+
     private unsafe void BeginPlan(Session session, Vector3 origin, long now)
     {
-        if (!nav.Ready || nav.Busy)
+        if (nav.CurrentPlanId != 0)
         {
-            Stop("vnavmesh 尚未就绪或正在执行其他导航。");
+            Stop("Navex 正在执行其他导航。");
             return;
         }
 
+        var airborne = conditions[ConditionFlag.InFlight];
         session.Fly = config.AllowFlight && conditions[ConditionFlag.Mounted] && Control.CanFly &&
-            (!session.Retried || conditions[ConditionFlag.InFlight]);
-        if (conditions[ConditionFlag.InFlight] && !session.Fly)
+            (!session.Retried || airborne) && nav.FlightReady;
+        if (airborne && !session.Fly)
         {
-            Stop("角色正在飞行，请开启飞行导航或落地后重试。");
+            Stop("角色正在飞行，请确认已开启飞行导航且 Navex 飞行网格已就绪，或落地后重试。");
             return;
         }
 
-        var goal = nav.Project(session.Target.Position, session.Fly, session.Range);
-        if (goal is not { } projected || !HasArrived(session, projected))
+        if (!session.Fly && !nav.GroundReady)
         {
-            Retry(session, "目标附近没有可用的寻路位置。");
+            Stop("Navex 地面寻路网格尚未就绪。");
             return;
         }
 
-        var cancellation = new CancellationTokenSource();
-        session.Cancellation = cancellation;
+        // Keep the chosen endpoint slightly inside the requested stop distance.
+        session.PlanId = nav.CreatePlan(origin, session.Target.Position, session.Fly, session.Range - 0.5f);
+        if (session.PlanId == 0)
+        {
+            Retry(session, "Navex 未能创建导航计划。");
+            return;
+        }
+
         session.PlanUntil = now + 20_000;
-        session.Plan = nav.Plan(origin, projected, session.Fly, cancellation.Token);
     }
 
     private void Retry(Session session, string reason)
     {
-        if (!config.RetryWhenStuck || session.Retried ||
-            (session.Endpoint is { } endpoint && nav.Busy && !nav.IsFollowing(endpoint)))
+        if (!config.RetryWhenStuck || session.Retried)
         {
             Stop(reason);
             return;
         }
 
         ReleasePlan(session);
-        ReleaseMovement(session);
         session.Retried = true;
         Status($"{reason} 正在重新寻路。");
     }
@@ -327,9 +365,6 @@ public sealed class Plugin : IDalamudPlugin
         !conditions[ConditionFlag.OccupiedInQuestEvent] && !conditions[ConditionFlag.OccupiedInCutSceneEvent] &&
         !conditions[ConditionFlag.WatchingCutscene] && !conditions[ConditionFlag.WatchingCutscene78] &&
         !conditions[ConditionFlag.DutyRecorderPlayback];
-
-    private static bool IsFinite(Vector3 point) =>
-        float.IsFinite(point.X) && float.IsFinite(point.Y) && float.IsFinite(point.Z);
 
     private static bool HasArrived(Session session, Vector3 position) =>
         Vector3.DistanceSquared(position, session.Target.Position) <= session.Range * session.Range;
@@ -356,35 +391,13 @@ public sealed class Plugin : IDalamudPlugin
         return actions != null && actions->GetActionStatus(type, id) == 0 && actions->UseAction(type, id);
     }
 
-    private static void ReleasePlan(Session session)
+    private void ReleasePlan(Session session)
     {
-        var task = session.Plan;
-        session.Plan = null;
-        var cancellation = session.Cancellation;
-        session.Cancellation = null;
-        if (cancellation == null)
-            return;
-        if (task == null || task.IsCompleted)
-        {
-            _ = task?.Exception;
-            cancellation.Dispose();
-            return;
-        }
-
-        cancellation.Cancel();
-        _ = task.ContinueWith(completed =>
-        {
-            _ = completed.Exception;
-            cancellation.Dispose();
-        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-    }
-
-    private void ReleaseMovement(Session session)
-    {
-        var endpoint = session.Endpoint;
-        session.Endpoint = null;
-        if (endpoint is { } owned && nav.IsFollowing(owned))
-            nav.Stop();
+        var planId = session.PlanId;
+        session.PlanId = 0;
+        session.Moving = false;
+        if (planId != 0)
+            nav.Release(planId);
     }
 
     private void Stop(string? message = null)
@@ -392,10 +405,7 @@ public sealed class Plugin : IDalamudPlugin
         var session = active;
         active = null;
         if (session != null)
-        {
-            try { ReleasePlan(session); }
-            finally { ReleaseMovement(session); }
-        }
+            ReleasePlan(session);
 
         if (message != null)
             Say(message);
@@ -406,7 +416,7 @@ public sealed class Plugin : IDalamudPlugin
         log.Error(ex, "QuestNavCN navigation failed");
         try { Stop(); }
         catch (Exception cleanup) { log.Error(cleanup, "QuestNavCN cleanup failed"); }
-        Say("导航失败，请确认 vnavmesh CN 已启用并兼容，详情见 /xllog。");
+        Say("导航失败，请确认 Navex 已启用并兼容，详情见 /xllog。");
     }
 
     private void Say(string text) => chat.Print("[任务导航] " + text);
