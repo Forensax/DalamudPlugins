@@ -120,7 +120,7 @@ public sealed class Plugin : IDalamudPlugin
 
     internal void SelectNpc(NpcEntry entry)
     {
-        var obj = catalog.FindLiveObject(entry.EntityId, entry.BaseId, entry.Position);
+        var obj = catalog.FindLiveObject(entry);
         if (obj == null)
         {
             Say($"未在附近找到 {entry.Name}。");
@@ -154,7 +154,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         var dest = entry.Position;
-        var live = catalog.FindLiveObject(entry.EntityId, entry.BaseId, entry.Position);
+        var live = catalog.FindLiveObject(entry);
         if (live != null)
             dest = live.Position;
 
@@ -398,7 +398,7 @@ public sealed class Plugin : IDalamudPlugin
             StopNavigation($"已到达 {arrivedEntry.Name}（{remaining:F1}m）。");
             if (Config.AutoTargetOnArrival)
             {
-                var live = catalog.FindLiveObject(arrivedEntry.EntityId, arrivedEntry.BaseId, arrivedEntry.Position);
+                var live = catalog.FindLiveObject(arrivedEntry);
                 if (live != null)
                     targets.Target = live;
             }

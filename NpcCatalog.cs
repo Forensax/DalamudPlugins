@@ -12,6 +12,8 @@ internal sealed record NpcEntry(
     string Title,
     uint BaseId,
     uint EntityId,
+    ushort ObjectIndex,
+    nint Address,
     Vector3 Position,
     Vector2? MapCoord,
     float Distance,
@@ -19,7 +21,9 @@ internal sealed record NpcEntry(
     bool IsTargetable,
     ObjectKind Kind)
 {
-    public string RowKey => EntityId != 0 ? $"e:{EntityId}" : $"m:{BaseId}:{Position.X:F1}:{Position.Y:F1}:{Position.Z:F1}";
+    public string RowKey => IsLoaded
+        ? $"o:{ObjectIndex}:{BaseId}:{Address:X}"
+        : $"m:{BaseId}:{Position.X:F1}:{Position.Y:F1}:{Position.Z:F1}";
 }
 
 internal sealed record StaticNpcInfo(
@@ -31,6 +35,11 @@ internal sealed record StaticNpcInfo(
 
 internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDataManager data)
 {
+    /// <summary>
+    /// FFXIV 中本地静态 EventNpc 共享哨兵 EntityId = 0xE0000000，不可用于唯一标识。
+    /// </summary>
+    private const uint LocalEntityIdSentinel = 0xE0000000u;
+
     private const float UnloadedHideRadius = 55f;
 
     private (uint Territory, uint Map) cachedKey;
@@ -85,7 +94,9 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 Name: name,
                 Title: title,
                 BaseId: obj.BaseId,
-                EntityId: obj.EntityId,
+                EntityId: SanitizeEntityId(obj.EntityId),
+                ObjectIndex: obj.ObjectIndex,
+                Address: obj.Address,
                 Position: pos,
                 MapCoord: ToMapCoord(pos, map),
                 Distance: dist,
@@ -161,7 +172,9 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 Name: info.Name,
                 Title: info.Title,
                 BaseId: info.BaseId,
-                EntityId: matchedLive?.EntityId ?? 0,
+                EntityId: matchedLive != null ? SanitizeEntityId(matchedLive.EntityId) : 0u,
+                ObjectIndex: matchedLive?.ObjectIndex ?? 0,
+                Address: matchedLive?.Address ?? 0,
                 Position: pos,
                 MapCoord: info.MapCoord,
                 Distance: dist,
@@ -178,28 +191,46 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         return list;
     }
 
-    internal IGameObject? FindLiveObject(uint entityId, uint baseId, Vector3 fallbackPos)
+    internal IGameObject? FindLiveObject(NpcEntry entry)
     {
-        if (entityId != 0)
+        // 1. 若有真实网络 EntityId（非 0xE0000000），优先按 EntityId + BaseId 精确匹配
+        if (entry.EntityId != 0 && entry.EntityId != LocalEntityIdSentinel)
         {
             foreach (var obj in objects)
             {
-                if (obj.EntityId == entityId && obj.IsTargetable)
+                if (obj.EntityId == entry.EntityId &&
+                    obj.BaseId == entry.BaseId &&
+                    obj.ObjectKind == entry.Kind &&
+                    obj.IsTargetable)
                     return obj;
             }
         }
 
-        if (baseId == 0)
-            return null;
+        // 2. 按 ObjectIndex + Address + BaseId + Kind 精确匹配当前已加载实体
+        if (entry.IsLoaded && entry.ObjectIndex < objects.Length)
+        {
+            var indexed = objects[entry.ObjectIndex];
+            if (indexed != null &&
+                indexed.IsTargetable &&
+                indexed.ObjectKind == entry.Kind &&
+                indexed.BaseId == entry.BaseId &&
+                (entry.Address == 0 || indexed.Address == entry.Address) &&
+                string.Equals(indexed.Name.TextValue, entry.Name, StringComparison.Ordinal))
+                return indexed;
+        }
 
+        // 3. 回退：按 Kind + BaseId（或名称兜底）选取距记录坐标最近的实体
         IGameObject? nearest = null;
         var bestSq = 25f * 25f;
         foreach (var obj in objects)
         {
-            if (obj.ObjectKind != ObjectKind.EventNpc || obj.BaseId != baseId || !obj.IsTargetable)
+            if (obj.ObjectKind != entry.Kind || !obj.IsTargetable)
                 continue;
 
-            var dSq = Vector3.DistanceSquared(fallbackPos, obj.Position);
+            if (entry.BaseId != 0 ? obj.BaseId != entry.BaseId : !string.Equals(obj.Name.TextValue, entry.Name, StringComparison.Ordinal))
+                continue;
+
+            var dSq = Vector3.DistanceSquared(entry.Position, obj.Position);
             if (dSq < bestSq)
             {
                 bestSq = dSq;
@@ -209,6 +240,9 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
 
         return nearest;
     }
+
+    private static uint SanitizeEntityId(uint entityId) =>
+        entityId == LocalEntityIdSentinel ? 0u : entityId;
 
     private List<StaticNpcInfo> BuildMapCache(uint territoryId, uint mapId)
     {
