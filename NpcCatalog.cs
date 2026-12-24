@@ -31,6 +31,8 @@ internal sealed record StaticNpcInfo(
 
 internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDataManager data)
 {
+    private const float UnloadedHideRadius = 55f;
+
     private (uint Territory, uint Map) cachedKey;
     private List<StaticNpcInfo> cachedMapNpcs = [];
     private readonly Dictionary<uint, (string Name, string Title)> residentCache = [];
@@ -115,8 +117,6 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         {
             if (obj.ObjectKind != ObjectKind.EventNpc || obj.BaseId == 0)
                 continue;
-            if (config.OnlyTargetable && !obj.IsTargetable)
-                continue;
 
             if (!liveByBaseId.TryGetValue(obj.BaseId, out var bucket))
             {
@@ -149,8 +149,14 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 }
             }
 
+            if (matchedLive != null && config.OnlyTargetable && !matchedLive.IsTargetable)
+                continue;
+
             var pos = matchedLive?.Position ?? info.Position;
             var dist = Vector3.Distance(playerPos, pos);
+            if (matchedLive == null && config.HideUnloadedNearby && dist <= UnloadedHideRadius)
+                continue;
+
             list.Add(new NpcEntry(
                 Name: info.Name,
                 Title: info.Title,

@@ -3,7 +3,7 @@
     "Author": "Forensax",
     "Name": "NPC 导航",
     "InternalName": "NpcNavigator",
-    "AssemblyVersion": "0.1.1.0",
+    "AssemblyVersion": "0.1.2.0",
     "Punchline": "查看当前地图 NPC，点击即可通过 Navex 自动寻路。",
     "Description": "依赖 Navex。支持查看附近及当前地图 NPC 列表，按名称搜索，一键选中或自动寻路前往。使用 /npcnav 打开主界面。",
     "ApplicableVersion": "any",
@@ -12,9 +12,9 @@
     "Tags": ["NPC", "导航", "寻路", "Navex"],
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/Forensax/NpcNavigator/releases/download/v0.1.1.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Forensax/NpcNavigator/releases/download/v0.1.1.0/latest.zip",
-    "LastUpdate": 1798130760,
-    "Changelog": "改用 Navex.Plan.Create + Move.Execute 并校验路径与到达距离，避免提前误报已到达；混合模式异常时自动尝试地面模式，并补充诊断日志。"
+    "DownloadLinkInstall": "https://github.com/Forensax/NpcNavigator/releases/download/v0.1.2.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/NpcNavigator/releases/download/v0.1.2.0/latest.zip",
+    "LastUpdate": 1798137967,
+    "Changelog": "本地图列表默认隐藏 55m 内未加载的失效/剧情阶段 NPC；区分已加载与未加载距离显示及悬停状态，修复「仅显示可选中 NPC」筛选逻辑。"
   }
 ]

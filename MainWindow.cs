@@ -249,6 +249,7 @@ internal sealed class MainWindow(Plugin plugin)
                 if (entry.MapCoord is { } mc)
                     ImGui.TextColored(MutedColor, $"坐标: ({mc.X:F1}, {mc.Y:F1})");
                 ImGui.TextColored(MutedColor, $"位置: {entry.Position.X:F1}, {entry.Position.Y:F1}, {entry.Position.Z:F1}");
+                ImGui.TextColored(entry.IsLoaded ? OkColor : WarnColor, entry.IsLoaded ? "状态: 已加载" : "状态: 未加载（远距离或当前阶段未出现）");
                 if (entry.BaseId != 0)
                     ImGui.TextColored(MutedColor, $"ID: {entry.BaseId}");
                 ImGui.EndTooltip();
@@ -268,7 +269,10 @@ internal sealed class MainWindow(Plugin plugin)
             // 距离
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted($"{entry.Distance:F1}m");
+            if (showCoord && !entry.IsLoaded)
+                ImGui.TextColored(MutedColor, $"{entry.Distance:F1}m");
+            else
+                ImGui.TextUnformatted($"{entry.Distance:F1}m");
 
             // 操作
             ImGui.TableNextColumn();
@@ -325,6 +329,13 @@ internal sealed class MainWindow(Plugin plugin)
         if (ImGui.Checkbox("仅显示可选中 NPC", ref onlyTargetable))
         {
             config.OnlyTargetable = onlyTargetable;
+            changed = true;
+        }
+
+        var hideUnloadedNearby = config.HideUnloadedNearby;
+        if (ImGui.Checkbox("隐藏附近未加载的 NPC（55m 内）", ref hideUnloadedNearby))
+        {
+            config.HideUnloadedNearby = hideUnloadedNearby;
             changed = true;
         }
 

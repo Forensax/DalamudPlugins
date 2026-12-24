@@ -17,6 +17,8 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool OnlyTargetable { get; set; } = true;
 
+    public bool HideUnloadedNearby { get; set; } = true;
+
     public bool DeduplicateByName { get; set; }
 
     public bool AutoTargetOnArrival { get; set; } = true;
