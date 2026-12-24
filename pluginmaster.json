@@ -58,7 +58,7 @@
     "Author": "Forensax",
     "Name": "任务导航",
     "InternalName": "QuestNavCN",
-    "AssemblyVersion": "0.2.0.0",
+    "AssemblyVersion": "0.2.1.0",
     "Description": "依赖 Navex。/qnav 导航，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/QuestNavCN",
@@ -74,10 +74,10 @@
     "LoadPriority": 0,
     "Punchline": "一键前往当前地图的任务目标或旗标。",
     "AcceptsFeedback": true,
-    "DownloadLinkInstall": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.2.0.0/QuestNavCN.zip",
-    "DownloadLinkUpdate": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.2.0.0/QuestNavCN.zip",
-    "LastUpdate": 1798143729,
-    "Changelog": "切换至 Navex 寻路。按计划 ID 管理任务和旗标导航，停止时仅释放插件自身发起的计划。",
+    "DownloadLinkInstall": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.2.1.0/QuestNavCN.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.2.1.0/QuestNavCN.zip",
+    "LastUpdate": 1798145665,
+    "Changelog": "改为复用 shared/Navex 共享 IPC 封装。",
     "IsHide": false,
     "IsTestingExclusive": false
   }
