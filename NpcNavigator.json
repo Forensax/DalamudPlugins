@@ -2,7 +2,7 @@
   "Author": "Forensax",
   "Name": "NPC 导航",
   "InternalName": "NpcNavigator",
-  "AssemblyVersion": "0.1.3.0",
+  "AssemblyVersion": "0.1.4.0",
   "Punchline": "查看当前地图 NPC，点击即可通过 Navex 自动寻路。",
   "Description": "依赖 Navex。支持查看附近及当前地图 NPC 列表，按名称搜索，一键选中或自动寻路前往。使用 /npcnav 打开主界面。",
   "ApplicableVersion": "any",

@@ -11,6 +11,7 @@ internal sealed record NpcEntry(
     string Name,
     string Title,
     uint BaseId,
+    uint SecondaryBaseId,
     uint EntityId,
     ushort ObjectIndex,
     nint Address,
@@ -23,35 +24,38 @@ internal sealed record NpcEntry(
 {
     public string RowKey => IsLoaded
         ? $"o:{ObjectIndex}:{BaseId}:{Address:X}"
-        : $"m:{BaseId}:{Position.X:F1}:{Position.Y:F1}:{Position.Z:F1}";
+        : $"m:{(int)Kind}:{BaseId}:{Position.X:F1}:{Position.Y:F1}:{Position.Z:F1}";
 }
 
-internal sealed record StaticNpcInfo(
+internal sealed record StaticEntryInfo(
     uint BaseId,
+    uint SecondaryBaseId,
     string Name,
     string Title,
     Vector3 Position,
-    Vector2? MapCoord);
+    Vector2? MapCoord,
+    ObjectKind Kind);
 
 internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDataManager data)
 {
     /// <summary>
-    /// FFXIV 中本地静态 EventNpc 共享哨兵 EntityId = 0xE0000000，不可用于唯一标识。
+    /// FFXIV 中本地静态 EventNpc/EventObj 共享哨兵 EntityId = 0xE0000000，不可用于唯一标识。
     /// </summary>
     private const uint LocalEntityIdSentinel = 0xE0000000u;
 
     private const float UnloadedHideRadius = 55f;
 
     private (uint Territory, uint Map) cachedKey;
-    private List<StaticNpcInfo> cachedMapNpcs = [];
+    private List<StaticEntryInfo> cachedMapEntries = [];
     private readonly Dictionary<uint, (string Name, string Title)> residentCache = [];
+    private readonly Dictionary<uint, string> eobjNameCache = [];
     private uint cachedMapRowId;
     private Map? cachedMapSheetRow;
 
     internal void InvalidateCache()
     {
         cachedKey = default;
-        cachedMapNpcs = [];
+        cachedMapEntries = [];
         cachedMapRowId = 0;
         cachedMapSheetRow = null;
     }
@@ -65,8 +69,12 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         foreach (var obj in objects)
         {
             var isEventNpc = obj.ObjectKind == ObjectKind.EventNpc;
+            var isEventObj = obj.ObjectKind == ObjectKind.EventObj;
             var isBattleNpc = obj.ObjectKind == ObjectKind.BattleNpc;
-            if (!isEventNpc && !(config.IncludeBattleNpc && isBattleNpc))
+
+            if (!isEventNpc &&
+                !(config.IncludeEventObj && isEventObj) &&
+                !(config.IncludeBattleNpc && isBattleNpc))
                 continue;
 
             if (config.OnlyTargetable && !obj.IsTargetable)
@@ -94,6 +102,7 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 Name: name,
                 Title: title,
                 BaseId: obj.BaseId,
+                SecondaryBaseId: 0,
                 EntityId: SanitizeEntityId(obj.EntityId),
                 ObjectIndex: obj.ObjectIndex,
                 Address: obj.Address,
@@ -119,46 +128,37 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         if (key != cachedKey)
         {
             cachedKey = key;
-            cachedMapNpcs = BuildMapCache(key.Item1, key.Item2);
+            cachedMapEntries = BuildMapCache(key.Item1, key.Item2);
         }
 
         var trimmed = filter.Trim();
-        var liveByBaseId = new Dictionary<uint, List<IGameObject>>();
+        var liveByKey = new Dictionary<(ObjectKind Kind, uint BaseId), List<IGameObject>>();
         foreach (var obj in objects)
         {
-            if (obj.ObjectKind != ObjectKind.EventNpc || obj.BaseId == 0)
+            if (obj.ObjectKind is not (ObjectKind.EventNpc or ObjectKind.EventObj) || obj.BaseId == 0)
                 continue;
 
-            if (!liveByBaseId.TryGetValue(obj.BaseId, out var bucket))
+            var dictKey = (obj.ObjectKind, obj.BaseId);
+            if (!liveByKey.TryGetValue(dictKey, out var bucket))
             {
                 bucket = [];
-                liveByBaseId[obj.BaseId] = bucket;
+                liveByKey[dictKey] = bucket;
             }
             bucket.Add(obj);
         }
 
-        var list = new List<NpcEntry>(cachedMapNpcs.Count);
-        foreach (var info in cachedMapNpcs)
+        var list = new List<NpcEntry>(cachedMapEntries.Count);
+        foreach (var info in cachedMapEntries)
         {
+            if (info.Kind == ObjectKind.EventObj && !config.IncludeEventObj)
+                continue;
+
             if (trimmed.Length > 0 &&
                 !info.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase) &&
                 !info.Title.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            IGameObject? matchedLive = null;
-            if (liveByBaseId.TryGetValue(info.BaseId, out var candidates))
-            {
-                var bestDistSq = 18f * 18f;
-                foreach (var c in candidates)
-                {
-                    var dSq = Vector3.DistanceSquared(info.Position, c.Position);
-                    if (dSq < bestDistSq)
-                    {
-                        bestDistSq = dSq;
-                        matchedLive = c;
-                    }
-                }
-            }
+            var matchedLive = MatchLive(liveByKey, info);
 
             if (matchedLive != null && config.OnlyTargetable && !matchedLive.IsTargetable)
                 continue;
@@ -172,6 +172,7 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 Name: info.Name,
                 Title: info.Title,
                 BaseId: info.BaseId,
+                SecondaryBaseId: info.SecondaryBaseId,
                 EntityId: matchedLive != null ? SanitizeEntityId(matchedLive.EntityId) : 0u,
                 ObjectIndex: matchedLive?.ObjectIndex ?? 0,
                 Address: matchedLive?.Address ?? 0,
@@ -180,7 +181,7 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 Distance: dist,
                 IsLoaded: matchedLive != null,
                 IsTargetable: matchedLive?.IsTargetable ?? true,
-                Kind: ObjectKind.EventNpc));
+                Kind: info.Kind));
         }
 
         list.Sort((a, b) => a.Distance.CompareTo(b.Distance));
@@ -219,7 +220,7 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 return indexed;
         }
 
-        // 3. 回退：按 Kind + BaseId（或名称兜底）选取距记录坐标最近的实体
+        // 3. 回退：按 Kind + BaseId（含 EObj DataId 兜底或名称兜底）选取距记录坐标最近的实体
         IGameObject? nearest = null;
         var bestSq = 25f * 25f;
         foreach (var obj in objects)
@@ -227,7 +228,11 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
             if (obj.ObjectKind != entry.Kind || !obj.IsTargetable)
                 continue;
 
-            if (entry.BaseId != 0 ? obj.BaseId != entry.BaseId : !string.Equals(obj.Name.TextValue, entry.Name, StringComparison.Ordinal))
+            var matchedId = entry.BaseId != 0
+                ? obj.BaseId == entry.BaseId || (entry.SecondaryBaseId != 0 && obj.BaseId == entry.SecondaryBaseId)
+                : string.Equals(obj.Name.TextValue, entry.Name, StringComparison.Ordinal);
+
+            if (!matchedId)
                 continue;
 
             var dSq = Vector3.DistanceSquared(entry.Position, obj.Position);
@@ -241,12 +246,42 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         return nearest;
     }
 
+    private static IGameObject? MatchLive(
+        Dictionary<(ObjectKind Kind, uint BaseId), List<IGameObject>> liveByKey,
+        StaticEntryInfo info)
+    {
+        IGameObject? best = null;
+        var bestDistSq = 18f * 18f;
+
+        TryCandidates((info.Kind, info.BaseId));
+        if (info.SecondaryBaseId != 0 && info.SecondaryBaseId != info.BaseId)
+            TryCandidates((info.Kind, info.SecondaryBaseId));
+
+        return best;
+
+        void TryCandidates((ObjectKind Kind, uint BaseId) key)
+        {
+            if (!liveByKey.TryGetValue(key, out var candidates))
+                return;
+
+            foreach (var c in candidates)
+            {
+                var dSq = Vector3.DistanceSquared(info.Position, c.Position);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = c;
+                }
+            }
+        }
+    }
+
     private static uint SanitizeEntityId(uint entityId) =>
         entityId == LocalEntityIdSentinel ? 0u : entityId;
 
-    private List<StaticNpcInfo> BuildMapCache(uint territoryId, uint mapId)
+    private List<StaticEntryInfo> BuildMapCache(uint territoryId, uint mapId)
     {
-        var result = new List<StaticNpcInfo>();
+        var result = new List<StaticEntryInfo>();
         if (territoryId == 0)
             return result;
 
@@ -255,44 +290,71 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
             return result;
 
         var map = GetCurrentMap();
-        var exactMatches = new List<Level>();
-        var fallbackMatches = new List<Level>();
+        var exactMatches = new List<(Level Level, ObjectKind Kind, uint SecondaryId)>();
+        var fallbackMatches = new List<(Level Level, ObjectKind Kind, uint SecondaryId)>();
 
         foreach (var level in levels)
         {
-            if (level.Territory.RowId != territoryId)
+            if (level.Territory.RowId != territoryId || level.Object.RowId == 0)
                 continue;
 
-            if (level.Object.RowId == 0 || !level.Object.TryGetValue<ENpcBase>(out _))
+            ObjectKind kind;
+            uint secondaryId = 0;
+            if (level.Object.TryGetValue<ENpcBase>(out _))
+            {
+                kind = ObjectKind.EventNpc;
+            }
+            else if (level.Object.TryGetValue<EObj>(out var eobj))
+            {
+                kind = ObjectKind.EventObj;
+                secondaryId = eobj.Data.RowId;
+            }
+            else
+            {
                 continue;
+            }
 
             if (level.Map.RowId == mapId)
-                exactMatches.Add(level);
+                exactMatches.Add((level, kind, secondaryId));
             else if (level.Map.RowId == 0)
-                fallbackMatches.Add(level);
+                fallbackMatches.Add((level, kind, secondaryId));
         }
 
         var source = exactMatches.Count > 0 ? exactMatches : fallbackMatches;
-        var seen = new HashSet<(uint BaseId, int X, int Z)>();
+        var seen = new HashSet<(ObjectKind Kind, uint BaseId, int X, int Z)>();
 
-        foreach (var level in source)
+        foreach (var (level, kind, secondaryId) in source)
         {
             var baseId = level.Object.RowId;
             var pos = new Vector3(level.X, level.Y, level.Z);
-            var key = (baseId, (int)MathF.Round(pos.X), (int)MathF.Round(pos.Z));
+            var key = (kind, baseId, (int)MathF.Round(pos.X), (int)MathF.Round(pos.Z));
             if (!seen.Add(key))
                 continue;
 
-            var resident = GetResident(baseId);
-            if (string.IsNullOrWhiteSpace(resident.Name))
+            string name;
+            var title = string.Empty;
+            if (kind == ObjectKind.EventNpc)
+            {
+                var resident = GetResident(baseId);
+                name = resident.Name;
+                title = resident.Title;
+            }
+            else
+            {
+                name = GetEObjName(baseId);
+            }
+
+            if (string.IsNullOrWhiteSpace(name))
                 continue;
 
-            result.Add(new StaticNpcInfo(
+            result.Add(new StaticEntryInfo(
                 BaseId: baseId,
-                Name: resident.Name,
-                Title: resident.Title,
+                SecondaryBaseId: secondaryId,
+                Name: name,
+                Title: title,
                 Position: pos,
-                MapCoord: ToMapCoord(pos, map)));
+                MapCoord: ToMapCoord(pos, map),
+                Kind: kind));
         }
 
         return result;
@@ -314,6 +376,20 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         var empty = (string.Empty, string.Empty);
         residentCache[baseId] = empty;
         return empty;
+    }
+
+    private string GetEObjName(uint baseId)
+    {
+        if (eobjNameCache.TryGetValue(baseId, out var cached))
+            return cached;
+
+        var sheet = data.GetExcelSheet<EObjName>();
+        var name = sheet != null && sheet.TryGetRow(baseId, out var row)
+            ? row.Singular.ExtractText()
+            : string.Empty;
+
+        eobjNameCache[baseId] = name;
+        return name;
     }
 
     private Map? GetCurrentMap()

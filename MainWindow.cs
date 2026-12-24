@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Objects.Enums;
 
 namespace NpcNavigator;
 
@@ -240,10 +241,24 @@ internal sealed class MainWindow(Plugin plugin)
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(entry.Name);
-            if (ImGui.IsItemHovered())
+            var hovered = ImGui.IsItemHovered();
+            if (entry.Kind == ObjectKind.EventObj)
+            {
+                ImGui.SameLine(0f, 6f);
+                ImGui.TextColored(WarnColor, "[互动]");
+                hovered |= ImGui.IsItemHovered();
+            }
+            if (hovered)
             {
                 ImGui.BeginTooltip();
                 ImGui.TextUnformatted(entry.Name);
+                var typeLabel = entry.Kind switch
+                {
+                    ObjectKind.EventObj => "类型: 互动点",
+                    ObjectKind.BattleNpc => "类型: 战斗 NPC",
+                    _ => "类型: NPC",
+                };
+                ImGui.TextColored(entry.Kind == ObjectKind.EventObj ? WarnColor : MutedColor, typeLabel);
                 if (!string.IsNullOrWhiteSpace(entry.Title))
                     ImGui.TextColored(MutedColor, entry.Title);
                 if (entry.MapCoord is { } mc)
@@ -336,6 +351,13 @@ internal sealed class MainWindow(Plugin plugin)
         if (ImGui.Checkbox("隐藏附近未加载的 NPC（55m 内）", ref hideUnloadedNearby))
         {
             config.HideUnloadedNearby = hideUnloadedNearby;
+            changed = true;
+        }
+
+        var includeEventObj = config.IncludeEventObj;
+        if (ImGui.Checkbox("显示互动点（如石像、指定地点等）", ref includeEventObj))
+        {
+            config.IncludeEventObj = includeEventObj;
             changed = true;
         }
 

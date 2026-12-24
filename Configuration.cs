@@ -13,6 +13,8 @@ public sealed class Configuration : IPluginConfiguration
 
     public float StopDistance { get; set; } = 3.0f;
 
+    public bool IncludeEventObj { get; set; } = true;
+
     public bool IncludeBattleNpc { get; set; }
 
     public bool OnlyTargetable { get; set; } = true;
