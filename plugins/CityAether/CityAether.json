@@ -1,0 +1,11 @@
+{
+  "Author": "Forensax",
+  "Name": "城内以太之晶",
+  "InternalName": "CityAether",
+  "AssemblyVersion": "1.1.0.0",
+  "Punchline": "自动寻路并开启城内以太之晶或野外风脉泉。",
+  "Description": "需要 vnavmesh。下坐骑后输入 /cityaether 开始，/cityaether stop 停止，/cityaether list 查看进度和风脉泉坐标。任务奖励另计。",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "Tags": ["以太之晶", "风脉泉", "寻路"]
+}

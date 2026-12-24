@@ -1,0 +1,24 @@
+[
+  {
+    "Author": "Forensax",
+    "Name": "城内以太之晶",
+    "InternalName": "CityAether",
+    "AssemblyVersion": "1.1.0.0",
+    "Punchline": "自动寻路并开启城内以太之晶或野外风脉泉。",
+    "Description": "需要 vnavmesh。下坐骑后输入 /cityaether 开始，/cityaether stop 停止，/cityaether list 查看进度和风脉泉坐标。任务奖励另计。",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "Tags": [
+      "以太之晶",
+      "风脉泉",
+      "寻路"
+    ],
+    "RepoUrl": "https://github.com/Forensax/CityAether",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/Forensax/CityAether/releases/download/v1.1.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/CityAether/releases/download/v1.1.0.0/latest.zip",
+    "LastUpdate": 1797685760,
+    "Changelog": "野外输入 /cityaether 自动寻找并共鸣本区风脉泉。list 显示剩余坐标，排除任务奖励。"
+  }
+]
