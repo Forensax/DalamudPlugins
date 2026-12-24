@@ -3,13 +3,12 @@ using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Threading;
-using System.Threading.Tasks;
 using Dalamud.Game.Command;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using DalamudPlugins.Shared.Navex;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
@@ -32,6 +31,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IDataManager data;
     private readonly IChatGui chat;
     private readonly IPluginLog log;
+    private readonly NavexIpc navex;
     private record Point(uint Id, uint Zone, Vector3 Pos, string Name, uint Next = 0, uint EventId = 0);
     private readonly List<Point> points = new();
     private readonly HashSet<Point> failed = new();
@@ -42,8 +42,7 @@ public sealed class Plugin : IDalamudPlugin
     private bool active, moving, interacting;
     private long nextTick, deadline, lastMove;
     private Vector3 lastPos;
-    private CancellationTokenSource? cancel;
-    private Task<List<Vector3>>? route;
+    private ulong planId;
     private static long Now => Environment.TickCount64;
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IFramework framework,
@@ -59,6 +58,7 @@ public sealed class Plugin : IDalamudPlugin
         this.data = data;
         this.chat = chat;
         this.log = log;
+        navex = new NavexIpc(pi);
         commands.AddHandler(Command, new CommandInfo(Run) { HelpMessage = "城内开启晶体，野外开启风脉泉。list 查看进度，stop 停止。" });
         framework.Update += Update;
     }
@@ -67,8 +67,7 @@ public sealed class Plugin : IDalamudPlugin
     private static unsafe bool Open(Point p) => p.EventId != 0
         ? FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance()->IsAetherCurrentUnlocked(p.Id)
         : UIState.Instance()->IsAetheryteUnlocked(p.Id);
-    private bool Nav(string key) => pi.GetIpcSubscriber<bool>("vnavmesh." + key).InvokeFunc();
-    private bool Busy() => Nav("Path.IsRunning") || Nav("SimpleMove.PathfindInProgress");
+    private bool Busy() => navex.CurrentPlanIdSafe() != 0UL;
 
     private void LoadArea()
     {
@@ -162,7 +161,8 @@ public sealed class Plugin : IDalamudPlugin
                         string.Join("、", area.Select(p => p.Name)));
                 return;
             }
-            if (Busy()) { Say("vnavmesh 正在执行其他移动。"); return; }
+            if (!navex.GetStatus().Available) { Say("未检测到 Navex 插件，请确认已安装并启用 Navex。"); return; }
+            if (Busy()) { Say("Navex 正在执行其他导航。"); return; }
             active = true;
             deadline = Now + 90000;
             nextTick = 0;
@@ -174,13 +174,11 @@ public sealed class Plugin : IDalamudPlugin
 
     private void ResetPath()
     {
-        cancel?.Cancel();
-        cancel?.Dispose();
-        cancel = null;
-        route = null;
-        if (!moving) return;
+        var id = planId;
+        planId = 0UL;
         moving = false;
-        pi.GetIpcSubscriber<object>("vnavmesh.Path.Stop").InvokeAction();
+        if (id != 0UL)
+            navex.ReleasePlan(id);
     }
 
     private void Finish(bool skip = false)
@@ -201,14 +199,14 @@ public sealed class Plugin : IDalamudPlugin
     {
         active = false;
         try { Finish(); }
-        catch (Exception ex) { log.Error(ex, "停止寻路失败"); Say("请检查 vnavmesh 是否仍在移动。"); }
+        catch (Exception ex) { log.Error(ex, "停止寻路失败"); Say("请检查 Navex 是否仍在移动。"); }
         if (message != null) Say(message);
     }
 
     private void Error(Exception e)
     {
         log.Error(e, "城内以太之晶运行失败");
-        Stop("运行失败，请检查 vnavmesh 和 /xllog。");
+        Stop("运行失败，请检查 Navex 和 /xllog。");
     }
 
     private void Update(IFramework _)
@@ -248,7 +246,7 @@ public sealed class Plugin : IDalamudPlugin
             condition[ConditionFlag.OccupiedInEvent] || condition[ConditionFlag.OccupiedInQuestEvent] ||
             condition[ConditionFlag.WatchingCutscene] || condition[ConditionFlag.Occupied])
         {
-            if (moving || route != null) { Stop("角色忙碌，已停止。"); return; }
+            if (moving || planId != 0UL) { Stop("角色忙碌，已停止。"); return; }
             if (Now > deadline) Stop("等待角色空闲超时。");
             return;
         }
@@ -274,13 +272,15 @@ public sealed class Plugin : IDalamudPlugin
                 Stop($"剩余 {left.Length} 个。请用 /cityaether list 查看，换区或靠近后重新启动。");
                 return;
             }
-            if (!Nav("Nav.IsReady")) return;
-            if (Busy()) { Stop("其他寻路任务正在运行。"); return; }
+            var status = navex.GetStatus();
+            if (!status.Available) { Stop("未检测到 Navex 插件，已停止。"); return; }
+            if (!status.IsReady && !status.GroundReady) return;
+            if (Busy()) { Stop("Navex 正在执行其他导航。"); return; }
             target = pick;
             Say($"前往「{pick.Name}」。");
-            cancel = new();
-            route = pi.GetIpcSubscriber<Vector3, Vector3, bool, CancellationToken, Task<List<Vector3>>>(
-                "vnavmesh.Nav.PathfindCancelable").InvokeFunc(pos, pick.Pos, false, cancel.Token);
+            var tolerance = pick.Next != 0 ? 0.5f : 1.5f;
+            planId = navex.CreatePlan(pos, pick.Pos, NavexMoveMode.Ground, tolerance);
+            if (planId == 0UL) { Finish(true); return; }
             deadline = Now + 30000;
             return;
         }
@@ -293,38 +293,68 @@ public sealed class Plugin : IDalamudPlugin
                 o.IsTargetable && Vector3.Distance(pos, o.Position) < 3.3f);
             if (obj != null)
             {
-                if (moving || route != null) { ResetPath(); nextTick = Now + 400; return; }
+                if (moving || planId != 0UL) { ResetPath(); nextTick = Now + 400; return; }
                 interacting = true;
                 deadline = Now + 15000;
                 TargetSystem.Instance()->InteractWithObject((GameObject*)obj.Address, false);
                 return;
             }
         }
-        if (route != null)
+        if (planId == 0UL) return;
+        if (!moving)
         {
-            if (!route.IsCompleted) return;
-            if (!route.IsCompletedSuccessfully || route.Result.Count == 0)
+            var info = navex.GetPlanInfo(planId);
+            switch (info.State)
             {
-                if (route.Exception != null) log.Warning(route.Exception, "寻路失败");
-                Finish(true);
-                return;
+                case NavexPlanState.Planning:
+                    return;
+                case NavexPlanState.Ready:
+                    if (info.TotalSteps <= 0) { Finish(true); return; }
+                    if (Busy()) { Stop("Navex 正在执行其他导航。"); return; }
+                    if (!navex.ExecutePlan(planId)) { Finish(true); return; }
+                    moving = true;
+                    lastPos = pos;
+                    lastMove = Now;
+                    deadline = Now + (wind ? 600000 : 180000);
+                    return;
+                case NavexPlanState.Canceled:
+                case NavexPlanState.UserCanceled:
+                    Stop("Navex 导航已取消。");
+                    return;
+                default:
+                    Finish(true);
+                    return;
             }
-            if (Busy()) { Stop("其他寻路任务正在运行。"); return; }
-            pi.GetIpcSubscriber<List<Vector3>, bool, object>("vnavmesh.Path.MoveTo").InvokeAction(route.Result, false);
-            route = null;
-            moving = true;
-            lastPos = pos;
-            lastMove = Now;
-            deadline = Now + (wind ? 600000 : 180000);
+        }
+        var current = navex.CurrentPlanId;
+        if (current == planId)
+        {
+            if (Vector3.Distance(pos, lastPos) > 1) { lastPos = pos; lastMove = Now; }
+            if (Now - lastMove > 10000)
+            {
+                if (navex.GetPlanInfo(planId).State == NavexPlanState.Paused)
+                {
+                    lastMove = Now;
+                    return;
+                }
+                Finish(true);
+            }
             return;
         }
-        if (Vector3.Distance(pos, lastPos) > 1) { lastPos = pos; lastMove = Now; }
-        if (Now - lastMove > 10000) { Finish(true); return; }
-        if (moving && !Nav("Path.IsRunning"))
+        if (current != 0UL) { Stop("Navex 已由其他导航接管。"); return; }
+        var state = navex.GetPlanInfo(planId).State;
+        if (state is NavexPlanState.Canceled or NavexPlanState.UserCanceled)
         {
-            moving = false;
-            deadline = Now + 3000;
+            Stop("Navex 导航已取消。");
+            return;
         }
+        if (state == NavexPlanState.Arrived)
+        {
+            ResetPath();
+            deadline = Now + 3000;
+            return;
+        }
+        Finish(true);
     }
 
     public void Dispose()

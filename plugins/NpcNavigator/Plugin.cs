@@ -2,6 +2,7 @@ using System.Numerics;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using DalamudPlugins.Shared.Navex;
 
 namespace NpcNavigator;
 
@@ -19,7 +20,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IPluginLog log;
 
     private readonly NpcCatalog catalog;
-    private readonly NavexClient navex;
+    private readonly NavexIpc navex;
     private readonly MainWindow window;
 
     private ActiveNavigation? active;
@@ -86,7 +87,7 @@ public sealed class Plugin : IDalamudPlugin
         Config.NavigationMode = Math.Clamp(Config.NavigationMode, 0, 2);
 
         catalog = new NpcCatalog(client, objects, data);
-        navex = new NavexClient(pi);
+        navex = new NavexIpc(pi);
         window = new MainWindow(this);
 
         commands.AddHandler(Command, new CommandInfo(HandleCommand)
@@ -169,7 +170,7 @@ public sealed class Plugin : IDalamudPlugin
 
         StopNavigation();
 
-        if (navex.CurrentPlanId() != 0UL)
+        if (navex.CurrentPlanIdSafe() != 0UL)
         {
             Say("Navex 正在执行其他导航，请先停止。");
             return;
@@ -365,7 +366,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        if (navex.CurrentPlanId() != 0UL)
+        if (navex.CurrentPlanIdSafe() != 0UL)
         {
             StopNavigation("Navex 正在执行其他导航，请先停止。");
             return;

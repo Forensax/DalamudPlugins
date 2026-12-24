@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)NavexIpc.cs" Link="Shared\NavexIpc.cs" />
+  </ItemGroup>
+</Project>

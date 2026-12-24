@@ -1,10 +1,11 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <Import Project="$(RepoRoot)shared\Navex\Navex.props" />
   <PropertyGroup>
-    <Version>1.1.0.0</Version>
+    <Version>1.2.0.0</Version>
     <Author>Forensax</Author>
     <Name>城内以太之晶</Name>
     <Punchline>自动寻路并开启城内以太之晶或野外风脉泉。</Punchline>
-    <Description>需要 vnavmesh。下坐骑后输入 /cityaether 开始，/cityaether stop 停止，/cityaether list 查看进度和风脉泉坐标。任务奖励另计。</Description>
+    <Description>依赖 Navex。下坐骑后输入 /cityaether 开始，/cityaether stop 停止，/cityaether list 查看进度和风脉泉坐标。任务奖励另计。</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefaultItemExcludes>$(DefaultItemExcludes);probe/**</DefaultItemExcludes>
   </PropertyGroup>

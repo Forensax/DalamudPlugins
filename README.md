@@ -14,9 +14,9 @@ https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/pluginmaster.json
 
 | 插件 | 目录 | 当前版本 | Tag 前缀 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| 城内以太之晶 (`CityAether`) | `plugins/CityAether` | `1.1.0.0` | `city-aether/v*` | 使用 vnavmesh 自动寻路并开启城内以太之晶或野外风脉泉 |
-| 任务导航 (`QuestNavCN`) | `plugins/QuestNavCN` | `0.2.0.0` | `quest-nav/v*` | 依赖 Navex，一键前往当前地图任务目标或旗标 |
-| NPC 导航 (`NpcNavigator`) | `plugins/NpcNavigator` | `0.1.4.0` | `npc-navigator/v*` | 依赖 Navex，查看并搜索当前地图 NPC 与互动点并自动寻路 |
+| 城内以太之晶 (`CityAether`) | `plugins/CityAether` | `1.2.0.0` | `city-aether/v*` | 依赖 Navex，自动寻路并开启城内以太之晶或野外风脉泉 |
+| 任务导航 (`QuestNavCN`) | `plugins/QuestNavCN` | `0.2.1.0` | `quest-nav/v*` | 依赖 Navex，一键前往当前地图任务目标或旗标 |
+| NPC 导航 (`NpcNavigator`) | `plugins/NpcNavigator` | `0.1.5.0` | `npc-navigator/v*` | 依赖 Navex，查看并搜索当前地图 NPC 与互动点并自动寻路 |
 
 ## 目录结构
 
@@ -27,6 +27,8 @@ DalamudPlugins/
 ├── plugins.json                 # 插件元信息与 Tag/包名映射
 ├── pluginmaster.json            # 唯一订阅清单
 ├── plugins/                     # 各插件源码（经 git subtree 合入，保留完整历史）
+├── shared/
+│   └── Navex/                   # 三个插件共用的 Navex IPC 封装（Shared Source，无额外 DLL）
 ├── scripts/
 │   ├── build-release.ps1        # 本地构建与打包脚本（使用项目隔离工具与缓存）
 │   └── update-manifest.py       # 更新并校验 pluginmaster.json

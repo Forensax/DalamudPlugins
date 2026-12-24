@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using DalamudPlugins.Shared.Navex;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 
@@ -23,7 +24,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IPluginLog log;
     private readonly Configuration config;
     private readonly TargetFinder finder;
-    private readonly Navex nav;
+    private readonly NavexIpc nav;
     private bool settingsOpen;
     private Session? active;
     private long nextUpdate;
@@ -61,7 +62,7 @@ public sealed class Plugin : IDalamudPlugin
         config = pi.GetPluginConfig() as Configuration ?? new Configuration();
         config.StopDistance = float.IsFinite(config.StopDistance) ? Math.Clamp(config.StopDistance, 1, 10) : 3;
         finder = new TargetFinder(client, objects, data);
-        nav = new Navex(pi);
+        nav = new NavexIpc(pi);
 
         if (!commands.AddHandler(Command, new CommandInfo(HandleCommand)
             { HelpMessage = "前往任务目标。flag 前往旗标，stop 停止，config 设置。" }))
@@ -119,14 +120,14 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        if (!nav.Ready)
+        if (!nav.IsReady)
         {
             Say("Navex 寻路网格尚未就绪。");
             return;
         }
 
         Destination? target = flag
-            ? nav.FlagPoint() is { } point ? new Destination(point, "地图旗标") : null
+            ? nav.ResolveFlag() is { } point ? new Destination(point, "地图旗标") : null
             : finder.Quest(player.Position);
         if (target == null)
         {
@@ -232,7 +233,9 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        var (state, destination) = nav.GetPlanInfo(session.PlanId);
+        var info = nav.GetPlanInfo(session.PlanId);
+        var state = info.State;
+        var destination = info.Destination;
         if (state == NavexPlanState.Planning)
         {
             if (now >= session.PlanUntil)
@@ -258,7 +261,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        if (!nav.Execute(session.PlanId))
+        if (!nav.ExecutePlan(session.PlanId))
         {
             Retry(session, "Navex 未能开始移动。");
             return;
@@ -335,7 +338,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         // Keep the chosen endpoint slightly inside the requested stop distance.
-        session.PlanId = nav.CreatePlan(origin, session.Target.Position, session.Fly, session.Range - 0.5f);
+        session.PlanId = nav.CreatePlan(origin, session.Target.Position, session.Fly ? NavexMoveMode.Flight : NavexMoveMode.Ground, session.Range - 0.5f);
         if (session.PlanId == 0)
         {
             Retry(session, "Navex 未能创建导航计划。");
@@ -397,7 +400,7 @@ public sealed class Plugin : IDalamudPlugin
         session.PlanId = 0;
         session.Moving = false;
         if (planId != 0)
-            nav.Release(planId);
+            nav.ReleasePlan(planId);
     }
 
     private void Stop(string? message = null)

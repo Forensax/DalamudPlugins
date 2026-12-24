@@ -1,6 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <Import Project="$(RepoRoot)shared\Navex\Navex.props" />
   <PropertyGroup>
-    <Version>0.2.0.0</Version>
+    <Version>0.2.1.0</Version>
     <Author>Forensax</Author>
     <Name>任务导航</Name>
     <Punchline>一键前往当前地图的任务目标或旗标。</Punchline>

@@ -1,9 +1,12 @@
+#nullable enable
+using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc.Exceptions;
 
-namespace NpcNavigator;
+namespace DalamudPlugins.Shared.Navex;
 
+// These numeric values are part of the Navex IPC contract.
 internal enum NavexPlanState
 {
     Invalid = 0,
@@ -16,6 +19,13 @@ internal enum NavexPlanState
     UserCanceled = 7,
     PlanFailed = 8,
     StuckAborted = 9,
+}
+
+internal enum NavexMoveMode
+{
+    Auto = 0,
+    Ground = 1,
+    Flight = 2,
 }
 
 internal readonly record struct NavexStatus(
@@ -39,15 +49,20 @@ internal readonly record struct NavexPlanInfo(
     Vector3? Destination,
     int WaypointCount);
 
-internal sealed class NavexClient(IDalamudPluginInterface pi)
+internal sealed class NavexIpc(IDalamudPluginInterface pi)
 {
+    internal bool IsReady => pi.GetIpcSubscriber<bool>("Navex.Nav.IsReady").InvokeFunc();
+    internal bool GroundReady => pi.GetIpcSubscriber<bool>("Navex.Nav.IsGroundReady").InvokeFunc();
+    internal bool FlightReady => pi.GetIpcSubscriber<bool>("Navex.Nav.IsFlightReady").InvokeFunc();
+    internal ulong CurrentPlanId => pi.GetIpcSubscriber<ulong>("Navex.Move.CurrentPlanID").InvokeFunc();
+
     internal NavexStatus GetStatus()
     {
         try
         {
-            var isReady = pi.GetIpcSubscriber<bool>("Navex.Nav.IsReady").InvokeFunc();
-            var groundReady = pi.GetIpcSubscriber<bool>("Navex.Nav.IsGroundReady").InvokeFunc();
-            var flightReady = pi.GetIpcSubscriber<bool>("Navex.Nav.IsFlightReady").InvokeFunc();
+            var isReady = IsReady;
+            var groundReady = GroundReady;
+            var flightReady = FlightReady;
             var isBuilding = pi.GetIpcSubscriber<bool>("Navex.Nav.IsBuilding").InvokeFunc();
             var groundProgress = pi.GetIpcSubscriber<float>("Navex.Nav.GroundProgress").InvokeFunc();
             var flightProgress = pi.GetIpcSubscriber<float>("Navex.Nav.FlightProgress").InvokeFunc();
@@ -63,16 +78,30 @@ internal sealed class NavexClient(IDalamudPluginInterface pi)
         }
     }
 
-    internal ulong CreatePlan(Vector3 from, Vector3 to, int mode, float tolerance)
+    internal ulong CurrentPlanIdSafe()
     {
-        return pi.GetIpcSubscriber<Vector3, Vector3, int, float, ulong>("Navex.Plan.Create")
-            .InvokeFunc(from, to, mode, tolerance);
+        try
+        {
+            return CurrentPlanId;
+        }
+        catch
+        {
+            return 0UL;
+        }
     }
 
-    internal bool ExecutePlan(ulong planId)
-    {
-        return pi.GetIpcSubscriber<ulong, bool>("Navex.Move.Execute").InvokeFunc(planId);
-    }
+    internal Vector3? ResolveFlag() =>
+        pi.GetIpcSubscriber<Vector3?>("Navex.Query.ResolveFlag").InvokeFunc();
+
+    internal ulong CreatePlan(Vector3 from, Vector3 to, NavexMoveMode mode, float tolerance) =>
+        CreatePlan(from, to, (int)mode, tolerance);
+
+    internal ulong CreatePlan(Vector3 from, Vector3 to, int mode, float tolerance) =>
+        pi.GetIpcSubscriber<Vector3, Vector3, int, float, ulong>("Navex.Plan.Create")
+            .InvokeFunc(from, to, mode, tolerance);
+
+    internal bool ExecutePlan(ulong planId) =>
+        pi.GetIpcSubscriber<ulong, bool>("Navex.Move.Execute").InvokeFunc(planId);
 
     internal NavexPlanInfo GetPlanInfo(ulong planId)
     {
@@ -89,18 +118,6 @@ internal sealed class NavexClient(IDalamudPluginInterface pi)
             waypoints?.Count ?? 0);
     }
 
-    internal ulong CurrentPlanId()
-    {
-        try
-        {
-            return pi.GetIpcSubscriber<ulong>("Navex.Move.CurrentPlanID").InvokeFunc();
-        }
-        catch
-        {
-            return 0UL;
-        }
-    }
-
     internal void ReleasePlan(ulong planId)
     {
         if (planId == 0UL)
@@ -112,7 +129,7 @@ internal sealed class NavexClient(IDalamudPluginInterface pi)
         }
         catch (IpcError)
         {
-            // Navex 未加载或已卸载时忽略清理异常
+            // Ignore cleanup errors when Navex is not loaded or already unloaded.
         }
     }
 }
