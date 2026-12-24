@@ -30,6 +30,15 @@ internal readonly record struct NavexStatus(
     public static NavexStatus Unavailable => new(false, false, false, false, false, 0f, 0f);
 }
 
+internal readonly record struct NavexPlanInfo(
+    NavexPlanState State,
+    int PathStatus,
+    int CurrentStep,
+    int TotalSteps,
+    int CurrentAction,
+    Vector3? Destination,
+    int WaypointCount);
+
 internal sealed class NavexClient(IDalamudPluginInterface pi)
 {
     internal NavexStatus GetStatus()
@@ -54,17 +63,30 @@ internal sealed class NavexClient(IDalamudPluginInterface pi)
         }
     }
 
-    internal ulong MoveTo(Vector3 destination, int mode, float tolerance)
+    internal ulong CreatePlan(Vector3 from, Vector3 to, int mode, float tolerance)
     {
-        return pi.GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To")
-            .InvokeFunc(destination, mode, tolerance);
+        return pi.GetIpcSubscriber<Vector3, Vector3, int, float, ulong>("Navex.Plan.Create")
+            .InvokeFunc(from, to, mode, tolerance);
     }
 
-    internal (NavexPlanState State, Vector3? Destination) GetPlanInfo(ulong planId)
+    internal bool ExecutePlan(ulong planId)
     {
-        var (state, _, _, _, _, destination, _) = pi.GetIpcSubscriber<ulong,
-            (int, int, int, int, int, Vector3?, List<Vector3>)>("Navex.Plan.GetInfo").InvokeFunc(planId);
-        return ((NavexPlanState)state, destination);
+        return pi.GetIpcSubscriber<ulong, bool>("Navex.Move.Execute").InvokeFunc(planId);
+    }
+
+    internal NavexPlanInfo GetPlanInfo(ulong planId)
+    {
+        var (state, pathStatus, currentStep, totalSteps, currentAction, destination, waypoints) =
+            pi.GetIpcSubscriber<ulong, (int, int, int, int, int, Vector3?, List<Vector3>)>("Navex.Plan.GetInfo")
+                .InvokeFunc(planId);
+        return new NavexPlanInfo(
+            (NavexPlanState)state,
+            pathStatus,
+            currentStep,
+            totalSteps,
+            currentAction,
+            destination,
+            waypoints?.Count ?? 0);
     }
 
     internal ulong CurrentPlanId()

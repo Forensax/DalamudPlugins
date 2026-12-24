@@ -1,5 +1,4 @@
 using System.Numerics;
-using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -35,12 +34,31 @@ public sealed class Plugin : IDalamudPlugin
     internal string ActiveTargetKey => active?.Entry.RowKey ?? string.Empty;
     internal string ActiveStatusText { get; private set; } = string.Empty;
 
-    private sealed class ActiveNavigation(NpcEntry entry, ulong planId, uint territory)
+    private sealed class ActiveNavigation(
+        NpcEntry entry,
+        Vector3 destination,
+        ulong planId,
+        uint territory,
+        int mode,
+        float tolerance,
+        float startDistance,
+        long planDeadline,
+        bool retriedGround)
     {
         public NpcEntry Entry { get; } = entry;
+        public Vector3 Destination { get; } = destination;
         public ulong PlanId { get; } = planId;
         public uint Territory { get; } = territory;
-        public NavexPlanState LastState { get; set; } = NavexPlanState.Planning;
+        public int Mode { get; } = mode;
+        public float Tolerance { get; } = tolerance;
+        public float StartDistance { get; } = startDistance;
+        public long PlanDeadline { get; } = planDeadline;
+        public bool RetriedGround { get; } = retriedGround;
+        public bool Executed { get; set; }
+        public int LastPathStatus { get; set; } = -1;
+        public int LastStep { get; set; }
+        public int LastTotalSteps { get; set; }
+        public Vector3? LastPlanDestination { get; set; }
     }
 
     public Plugin(
@@ -114,7 +132,7 @@ public sealed class Plugin : IDalamudPlugin
 
     internal void NavigateTo(NpcEntry entry)
     {
-        if (!client.IsLoggedIn)
+        if (!client.IsLoggedIn || GetPlayerPosition() is not { } origin)
         {
             Say("请先登录游戏。");
             return;
@@ -135,30 +153,69 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+        var dest = entry.Position;
+        var live = catalog.FindLiveObject(entry.EntityId, entry.BaseId, entry.Position);
+        if (live != null)
+            dest = live.Position;
+
+        var dist = Vector3.Distance(origin, dest);
+        if (dist <= Config.StopDistance)
+        {
+            if (Config.AutoTargetOnArrival && live != null)
+                targets.Target = live;
+            SayStatus($"已在 {entry.Name} 附近（{dist:F1}m）。");
+            return;
+        }
+
         StopNavigation();
+
+        if (navex.CurrentPlanId() != 0UL)
+        {
+            Say("Navex 正在执行其他导航，请先停止。");
+            return;
+        }
+
+        StartPlan(entry, origin, dest, Config.NavigationMode, retriedGround: false);
+    }
+
+    private void StartPlan(NpcEntry entry, Vector3 origin, Vector3 dest, int mode, bool retriedGround)
+    {
+        var dist = Vector3.Distance(origin, dest);
+        var tolerance = MathF.Max(0.25f, MathF.Min(Config.StopDistance - 0.5f, dist - 0.8f));
 
         try
         {
-            var dest = entry.Position;
-            var live = catalog.FindLiveObject(entry.EntityId, entry.BaseId, entry.Position);
-            if (live != null)
-                dest = live.Position;
-
-            var planId = navex.MoveTo(dest, Config.NavigationMode, Config.StopDistance);
+            var planId = navex.CreatePlan(origin, dest, mode, tolerance);
             if (planId == 0UL)
             {
-                Say($"无法规划前往 {entry.Name} 的路径。");
+                Say($"无法创建前往 {entry.Name} 的路径计划。");
                 return;
             }
 
-            active = new ActiveNavigation(entry, planId, client.TerritoryType);
-            ActiveStatusText = $"正在前往：{entry.Name}";
-            nextPollTick = Environment.TickCount64 + 150;
-            SayStatus($"正在前往 {entry.Name}。");
+            active = new ActiveNavigation(
+                entry,
+                dest,
+                planId,
+                client.TerritoryType,
+                mode,
+                tolerance,
+                dist,
+                Environment.TickCount64 + 15_000,
+                retriedGround);
+            ActiveStatusText = $"规划路径：{entry.Name}";
+            nextPollTick = Environment.TickCount64 + 100;
+
+            log.Information(
+                $"[NpcNavigator] CreatePlan id={planId} npc={entry.Name} baseId={entry.BaseId} " +
+                $"from=({origin.X:F1},{origin.Y:F1},{origin.Z:F1}) to=({dest.X:F1},{dest.Y:F1},{dest.Z:F1}) " +
+                $"dist={dist:F1} mode={mode} tol={tolerance:F2} retryGround={retriedGround}");
+
+            if (!retriedGround)
+                SayStatus($"正在规划前往 {entry.Name}（{dist:F1}m）。");
         }
         catch (Exception ex)
         {
-            log.Error(ex, "NpcNavigator MoveTo failed");
+            log.Error(ex, "NpcNavigator CreatePlan failed");
             Say("调用 Navex 寻路失败，详情见 /xllog。");
         }
     }
@@ -197,53 +254,84 @@ public sealed class Plugin : IDalamudPlugin
         if (active == null || now < nextPollTick)
             return;
 
-        nextPollTick = now + 200;
+        nextPollTick = now + 150;
 
-        if (!client.IsLoggedIn || client.TerritoryType != active.Territory)
+        if (!client.IsLoggedIn || client.TerritoryType != active.Territory || GetPlayerPosition() is not { } playerPos)
         {
             StopNavigation();
             return;
         }
 
+        var session = active;
         try
         {
-            var (state, _) = navex.GetPlanInfo(active.PlanId);
-            active.LastState = state;
+            var info = navex.GetPlanInfo(session.PlanId);
+            if (info.PathStatus >= 0)
+                session.LastPathStatus = info.PathStatus;
+            if (info.TotalSteps > 0)
+            {
+                session.LastStep = info.CurrentStep;
+                session.LastTotalSteps = info.TotalSteps;
+            }
+            if (info.Destination != null)
+                session.LastPlanDestination = info.Destination;
 
-            switch (state)
+            switch (info.State)
             {
                 case NavexPlanState.Planning:
-                    ActiveStatusText = $"规划路径：{active.Entry.Name}";
-                    break;
-                case NavexPlanState.Ready:
-                case NavexPlanState.Moving:
-                    ActiveStatusText = $"正在前往：{active.Entry.Name}";
-                    break;
-                case NavexPlanState.Paused:
-                    ActiveStatusText = $"已暂停：{active.Entry.Name}";
-                    break;
-                case NavexPlanState.Arrived:
-                    var arrivedEntry = active.Entry;
-                    StopNavigation($"已到达 {arrivedEntry.Name}。");
-                    if (Config.AutoTargetOnArrival)
+                    if (now >= session.PlanDeadline)
                     {
-                        var live = catalog.FindLiveObject(arrivedEntry.EntityId, arrivedEntry.BaseId, arrivedEntry.Position);
-                        if (live != null)
-                            targets.Target = live;
+                        log.Warning($"[NpcNavigator] Plan timeout id={session.PlanId} npc={session.Entry.Name}");
+                        StopNavigation($"规划前往 {session.Entry.Name} 超时。");
+                    }
+                    else
+                    {
+                        ActiveStatusText = $"规划路径：{session.Entry.Name}";
                     }
                     break;
-                case NavexPlanState.UserCanceled:
-                    StopNavigation($"已取消前往 {active.Entry.Name}。");
+
+                case NavexPlanState.Ready:
+                    if (!session.Executed)
+                    {
+                        HandlePlanReady(session, info, playerPos);
+                    }
                     break;
+
+                case NavexPlanState.Moving:
+                    session.Executed = true;
+                    var remain = Vector3.Distance(playerPos, session.Destination);
+                    ActiveStatusText = $"正在前往：{session.Entry.Name}（{remain:F1}m）";
+                    break;
+
+                case NavexPlanState.Paused:
+                    ActiveStatusText = $"已暂停：{session.Entry.Name}";
+                    break;
+
+                case NavexPlanState.Arrived:
+                    HandlePlanArrived(session, playerPos);
+                    break;
+
+                case NavexPlanState.UserCanceled:
+                    StopNavigation($"已取消前往 {session.Entry.Name}。");
+                    break;
+
                 case NavexPlanState.Canceled:
                 case NavexPlanState.Invalid:
+                    log.Information(
+                        $"[NpcNavigator] Plan ended id={session.PlanId} state={info.State} " +
+                        $"pathStatus={session.LastPathStatus} steps={session.LastStep}/{session.LastTotalSteps}");
                     StopNavigation();
                     break;
+
                 case NavexPlanState.PlanFailed:
-                    StopNavigation($"前往 {active.Entry.Name} 规划失败。");
+                    HandlePlanFailed(session, playerPos, "规划失败");
                     break;
+
                 case NavexPlanState.StuckAborted:
-                    StopNavigation($"前往 {active.Entry.Name} 时卡住中止。");
+                    log.Warning(
+                        $"[NpcNavigator] Plan stuck id={session.PlanId} npc={session.Entry.Name} " +
+                        $"steps={session.LastStep}/{session.LastTotalSteps}");
+                    StopNavigation($"前往 {session.Entry.Name} 时卡住中止。");
                     break;
             }
         }
@@ -252,6 +340,101 @@ public sealed class Plugin : IDalamudPlugin
             log.Error(ex, "NpcNavigator polling failed");
             StopNavigation();
         }
+    }
+
+    private void HandlePlanReady(ActiveNavigation session, NavexPlanInfo info, Vector3 playerPos)
+    {
+        var destText = info.Destination is { } d ? $"({d.X:F1},{d.Y:F1},{d.Z:F1})" : "null";
+        var endToNpc = info.Destination is { } end ? Vector3.Distance(end, session.Destination) : float.PositiveInfinity;
+        var startToEnd = info.Destination is { } end2 ? Vector3.Distance(playerPos, end2) : 0f;
+
+        log.Information(
+            $"[NpcNavigator] Plan ready id={session.PlanId} npc={session.Entry.Name} mode={session.Mode} " +
+            $"pathStatus={info.PathStatus} steps={info.TotalSteps} end={destText} " +
+            $"startToEnd={startToEnd:F1} endToNpc={endToNpc:F1}");
+
+        if (info.TotalSteps <= 0)
+        {
+            HandlePlanFailed(session, playerPos, "无可用路径");
+            return;
+        }
+
+        if (startToEnd <= 0.5f && endToNpc > Config.StopDistance + 1.0f)
+        {
+            HandlePlanFailed(session, playerPos, $"终点距目标仍有 {endToNpc:F1}m");
+            return;
+        }
+
+        if (navex.CurrentPlanId() != 0UL)
+        {
+            StopNavigation("Navex 正在执行其他导航，请先停止。");
+            return;
+        }
+
+        if (!navex.ExecutePlan(session.PlanId))
+        {
+            HandlePlanFailed(session, playerPos, "未能开始移动");
+            return;
+        }
+
+        session.Executed = true;
+        ActiveStatusText = $"正在前往：{session.Entry.Name}（{Vector3.Distance(playerPos, session.Destination):F1}m）";
+    }
+
+    private void HandlePlanArrived(ActiveNavigation session, Vector3 playerPos)
+    {
+        var remaining = Vector3.Distance(playerPos, session.Destination);
+        var planDest = session.LastPlanDestination is { } d ? $"({d.X:F1},{d.Y:F1},{d.Z:F1})" : "null";
+
+        log.Information(
+            $"[NpcNavigator] Plan arrived id={session.PlanId} npc={session.Entry.Name} mode={session.Mode} " +
+            $"startDist={session.StartDistance:F1} remaining={remaining:F1} " +
+            $"pathStatus={session.LastPathStatus} steps={session.LastStep}/{session.LastTotalSteps} planDest={planDest}");
+
+        var arrivedThreshold = MathF.Max(Config.StopDistance + 1.5f, 4.0f);
+        if (remaining <= arrivedThreshold)
+        {
+            var arrivedEntry = session.Entry;
+            StopNavigation($"已到达 {arrivedEntry.Name}（{remaining:F1}m）。");
+            if (Config.AutoTargetOnArrival)
+            {
+                var live = catalog.FindLiveObject(arrivedEntry.EntityId, arrivedEntry.BaseId, arrivedEntry.Position);
+                if (live != null)
+                    targets.Target = live;
+            }
+            return;
+        }
+
+        if (!session.RetriedGround && session.Mode == 0 && LastNavexStatus.GroundReady)
+        {
+            var entry = session.Entry;
+            var dest = session.Destination;
+            StopNavigation();
+            SayStatus($"混合模式未接近 {entry.Name}（仍差 {remaining:F1}m），改用地面模式重试。");
+            StartPlan(entry, playerPos, dest, mode: 1, retriedGround: true);
+            return;
+        }
+
+        StopNavigation($"导航提前结束（距 {session.Entry.Name} 仍有 {remaining:F1}m，状态={session.LastPathStatus}，步数={session.LastStep}/{session.LastTotalSteps}）。");
+    }
+
+    private void HandlePlanFailed(ActiveNavigation session, Vector3 playerPos, string reason)
+    {
+        log.Warning(
+            $"[NpcNavigator] Plan failed id={session.PlanId} npc={session.Entry.Name} mode={session.Mode} " +
+            $"reason={reason} pathStatus={session.LastPathStatus} steps={session.LastTotalSteps}");
+
+        if (!session.RetriedGround && session.Mode == 0 && LastNavexStatus.GroundReady)
+        {
+            var entry = session.Entry;
+            var dest = session.Destination;
+            StopNavigation();
+            SayStatus($"混合模式寻路失败（{reason}），改用地面模式重试。");
+            StartPlan(entry, playerPos, dest, mode: 1, retriedGround: true);
+            return;
+        }
+
+        StopNavigation($"前往 {session.Entry.Name} 失败（{reason}）。");
     }
 
     private void OnTerritoryChanged(uint _)

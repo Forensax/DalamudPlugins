@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.0</Version>
+    <Version>0.1.1.0</Version>
     <Author>Forensax</Author>
     <Name>NPC 导航</Name>
     <Punchline>查看当前地图 NPC，点击即可通过 Navex 自动寻路。</Punchline>
