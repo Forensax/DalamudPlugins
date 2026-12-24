@@ -1,0 +1,141 @@
+name: Release Plugin
+
+on:
+  push:
+    tags:
+      - "city-aether/v*"
+      - "quest-nav/v*"
+      - "npc-navigator/v*"
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: "选择插件 slug"
+        required: true
+        type: choice
+        options:
+          - city-aether
+          - quest-nav
+          - npc-navigator
+      version:
+        description: "版本号（例如 1.1.1.0，不含 v 前缀）"
+        required: true
+        type: string
+      changelog:
+        description: "更新日志（可选）"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugin-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve plugin metadata
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $slug = "${{ inputs.plugin }}"
+            $ver = "${{ inputs.version }}".TrimStart("v", "V")
+            $tag = "$slug/v$ver"
+          } else {
+            $tag = "${{ github.ref_name }}"
+            $parts = $tag -split "/v", 2
+            if ($parts.Count -ne 2) { throw "无法解析 Tag: $tag" }
+            $slug = $parts[0]
+            $ver = $parts[1]
+          }
+          $cfg = Get-Content plugins.json -Raw | ConvertFrom-Json
+          $p = $cfg | Where-Object { $_.slug -eq $slug } | Select-Object -First 1
+          if (-not $p) { throw "未在 plugins.json 中找到 slug=$slug" }
+          "slug=$slug" >> $env:GITHUB_OUTPUT
+          "version=$ver" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "internal_name=$($p.internalName)" >> $env:GITHUB_OUTPUT
+          "zip_name=$($p.zipName)" >> $env:GITHUB_OUTPUT
+          "repo_url=$($p.repoUrl)" >> $env:GITHUB_OUTPUT
+          "icon_url=$($p.iconUrl)" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Dalamud distribution
+        shell: pwsh
+        run: |
+          $dalamudHome = Join-Path $env:RUNNER_TEMP "dalamud"
+          New-Item -ItemType Directory -Force -Path $dalamudHome | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP "dalamud.zip"
+          Invoke-WebRequest -Uri "https://goatcorp.github.io/dalamud-distrib/latest.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dalamudHome -Force
+          "DALAMUD_HOME=$dalamudHome" >> $env:GITHUB_ENV
+
+      - name: Build and package plugin
+        shell: pwsh
+        run: |
+          pwsh -File scripts/build-release.ps1 -Plugin "${{ steps.meta.outputs.slug }}" -Configuration Release -DalamudHome "$env:DALAMUD_HOME"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGELOG: ${{ inputs.changelog }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $zipPath = "dist/${{ steps.meta.outputs.internal_name }}/${{ steps.meta.outputs.zip_name }}"
+          $title = "${{ steps.meta.outputs.internal_name }} v${{ steps.meta.outputs.version }}"
+          $notes = $env:CHANGELOG
+          if (-not $notes) { $notes = "Release $title" }
+          if (gh release view $tag 2>$null) {
+            gh release upload $tag $zipPath --clobber
+          } else {
+            gh release create $tag $zipPath --title $title --notes $notes
+          }
+
+      - name: Update pluginmaster.json on main
+        env:
+          CHANGELOG: ${{ inputs.changelog }}
+        shell: pwsh
+        run: |
+          $url = "https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/${{ steps.meta.outputs.zip_name }}"
+          $manifest = "dist/${{ steps.meta.outputs.internal_name }}/${{ steps.meta.outputs.internal_name }}.json"
+          git fetch origin main
+          git checkout main
+          $argsList = @(
+            "scripts/update-manifest.py",
+            "--manifest", $manifest,
+            "--download-url", $url,
+            "--repo-url", "${{ steps.meta.outputs.repo_url }}"
+          )
+          if ("${{ steps.meta.outputs.icon_url }}") {
+            $argsList += @("--icon-url", "${{ steps.meta.outputs.icon_url }}")
+          }
+          if ($env:CHANGELOG) {
+            $argsList += @("--changelog", $env:CHANGELOG)
+          }
+          python @argsList
+          if (-not (git diff --quiet pluginmaster.json)) {
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add pluginmaster.json
+            git commit -m "chore: 发布 ${{ steps.meta.outputs.internal_name }} v${{ steps.meta.outputs.version }}"
+            git push origin main
+          }

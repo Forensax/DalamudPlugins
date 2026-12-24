@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,32 @@
+[
+  {
+    "slug": "city-aether",
+    "dir": "plugins/CityAether",
+    "csproj": "plugins/CityAether/CityAether.csproj",
+    "internalName": "CityAether",
+    "zipName": "CityAether.zip",
+    "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/CityAether",
+    "upstreamRepo": "https://github.com/Forensax/CityAether",
+    "upstreamBranch": "master"
+  },
+  {
+    "slug": "quest-nav",
+    "dir": "plugins/QuestNavCN",
+    "csproj": "plugins/QuestNavCN/QuestNavCN.csproj",
+    "internalName": "QuestNavCN",
+    "zipName": "QuestNavCN.zip",
+    "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/QuestNavCN",
+    "upstreamRepo": "https://github.com/Forensax/QuestNavCN",
+    "upstreamBranch": "main"
+  },
+  {
+    "slug": "npc-navigator",
+    "dir": "plugins/NpcNavigator",
+    "csproj": "plugins/NpcNavigator/NpcNavigator.csproj",
+    "internalName": "NpcNavigator",
+    "zipName": "NpcNavigator.zip",
+    "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/NpcNavigator",
+    "upstreamRepo": "https://github.com/Forensax/NpcNavigator",
+    "upstreamBranch": "main"
+  }
+]

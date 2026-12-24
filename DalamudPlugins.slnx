@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/plugins/">
+    <Project Path="plugins/CityAether/CityAether.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="plugins/QuestNavCN/QuestNavCN.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="plugins/NpcNavigator/NpcNavigator.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+</Solution>

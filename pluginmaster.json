@@ -1,0 +1,69 @@
+[
+  {
+    "Author": "Forensax",
+    "Name": "城内以太之晶",
+    "InternalName": "CityAether",
+    "AssemblyVersion": "1.1.0.0",
+    "Punchline": "自动寻路并开启城内以太之晶或野外风脉泉。",
+    "Description": "需要 vnavmesh。下坐骑后输入 /cityaether 开始，/cityaether stop 停止，/cityaether list 查看进度和风脉泉坐标。任务奖励另计。",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "Tags": [
+      "以太之晶",
+      "风脉泉",
+      "寻路"
+    ],
+    "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/CityAether",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/Forensax/DalamudPlugins/releases/download/city-aether/v1.1.0.0/CityAether.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/DalamudPlugins/releases/download/city-aether/v1.1.0.0/CityAether.zip",
+    "LastUpdate": 1797685760,
+    "Changelog": "野外输入 /cityaether 自动寻找并共鸣本区风脉泉。list 显示剩余坐标，排除任务奖励。"
+  },
+  {
+    "Author": "Forensax",
+    "Name": "NPC 导航",
+    "InternalName": "NpcNavigator",
+    "AssemblyVersion": "0.1.4.0",
+    "Punchline": "查看当前地图 NPC，点击即可通过 Navex 自动寻路。",
+    "Description": "依赖 Navex。支持查看附近及当前地图 NPC 列表，按名称搜索，一键选中或自动寻路前往。使用 /npcnav 打开主界面。",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/NpcNavigator",
+    "Tags": [
+      "NPC",
+      "导航",
+      "寻路",
+      "Navex"
+    ],
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/Forensax/DalamudPlugins/releases/download/npc-navigator/v0.1.4.0/NpcNavigator.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/DalamudPlugins/releases/download/npc-navigator/v0.1.4.0/NpcNavigator.zip",
+    "LastUpdate": 1798139605,
+    "Changelog": "新增支持显示、搜索、选中和寻路互动点（EventObj，如石像、指定地点等），并在列表中标注 [互动]；设置页可开关。"
+  },
+  {
+    "Author": "Forensax",
+    "Name": "任务导航",
+    "InternalName": "QuestNavCN",
+    "AssemblyVersion": "0.2.0.0",
+    "Punchline": "一键前往当前地图的任务目标或旗标。",
+    "Description": "依赖 Navex。/qnav 导航，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/QuestNavCN",
+    "Tags": [
+      "任务",
+      "导航",
+      "寻路"
+    ],
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.2.0.0/QuestNavCN.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.2.0.0/QuestNavCN.zip",
+    "LastUpdate": 1798114180,
+    "Changelog": "切换至 Navex 寻路。按计划 ID 管理任务和旗标导航，停止时仅释放插件自身发起的计划。"
+  }
+]
