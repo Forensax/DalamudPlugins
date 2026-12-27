@@ -199,29 +199,7 @@ internal static class FuzzyMatcher
                 best = Math.Max(best, 380 - Math.Min(combFullIdx, 80));
         }
 
-        if (best > 0)
-            return best;
-
-        // 4.4 缩写子序列跳跃（仅 >= 2 字母，避免单字母过噪；如「ssx」命中「水蛇的石像」）
-        if (term.Length >= 2)
-        {
-            var subNameInit = ScoreCharInitialSubsequence(term, pyName.CharInitials);
-            if (subNameInit > 0)
-                return 310 + subNameInit;
-
-            if (pyTitle != null)
-            {
-                var subTitleInit = ScoreCharInitialSubsequence(term, pyTitle.CharInitials);
-                if (subTitleInit > 0)
-                    return 270 + subTitleInit;
-
-                var subCombInit = ScoreCharInitialSubsequence(term, pyCombined.CharInitials);
-                if (subCombInit > 0)
-                    return 230 + subCombInit;
-            }
-        }
-
-        return 0;
+        return best;
     }
 
     private static PinyinKeys CombineKeys(PinyinKeys a, PinyinKeys b)
@@ -281,44 +259,6 @@ internal static class FuzzyMatcher
         }
 
         return -1;
-    }
-
-    private static int ScoreCharInitialSubsequence(string term, string[] charInitials)
-    {
-        if (term.Length == 0 || charInitials.Length < term.Length)
-            return 0;
-
-        var ti = 0;
-        var firstMatch = -1;
-        var lastMatch = -1;
-        var consecutive = 0;
-        var prevMatch = -2;
-
-        for (var i = 0; i < charInitials.Length && ti < term.Length; i++)
-        {
-            if (charInitials[i].IndexOf(term[ti]) < 0)
-                continue;
-
-            if (firstMatch < 0)
-                firstMatch = i;
-            if (i == prevMatch + 1)
-                consecutive++;
-
-            prevMatch = i;
-            lastMatch = i;
-            ti++;
-        }
-
-        if (ti < term.Length)
-            return 0;
-
-        var span = lastMatch - firstMatch + 1;
-        var extra = span - term.Length;
-        var bonus = 40 + consecutive * 12;
-        if (firstMatch == 0)
-            bonus += 15;
-
-        return Math.Max(1, bonus - extra * 3);
     }
 
     private static int ScoreSubsequence(string term, string target)
