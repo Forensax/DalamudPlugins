@@ -38,16 +38,19 @@ public sealed class Plugin : IDalamudPlugin
     private sealed class ActiveNavigation(
         NpcEntry entry,
         Vector3 destination,
+        Vector3 planTarget,
         ulong planId,
         uint territory,
         int mode,
         float tolerance,
         float startDistance,
         long planDeadline,
-        bool retriedGround)
+        bool retriedGround,
+        bool retriedPartial)
     {
         public NpcEntry Entry { get; } = entry;
         public Vector3 Destination { get; } = destination;
+        public Vector3 PlanTarget { get; } = planTarget;
         public ulong PlanId { get; } = planId;
         public uint Territory { get; } = territory;
         public int Mode { get; } = mode;
@@ -55,6 +58,7 @@ public sealed class Plugin : IDalamudPlugin
         public float StartDistance { get; } = startDistance;
         public long PlanDeadline { get; } = planDeadline;
         public bool RetriedGround { get; } = retriedGround;
+        public bool RetriedPartial { get; } = retriedPartial;
         public bool Executed { get; set; }
         public int LastPathStatus { get; set; } = -1;
         public int LastStep { get; set; }
@@ -176,17 +180,26 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        StartPlan(entry, origin, dest, Config.NavigationMode, retriedGround: false);
+        StartPlan(entry, origin, dest, dest, Config.NavigationMode, retriedGround: false, retriedPartial: false);
     }
 
-    private void StartPlan(NpcEntry entry, Vector3 origin, Vector3 dest, int mode, bool retriedGround)
+    private void StartPlan(
+        NpcEntry entry,
+        Vector3 origin,
+        Vector3 npcDest,
+        Vector3 planTarget,
+        int mode,
+        bool retriedGround,
+        bool retriedPartial,
+        float? customTolerance = null)
     {
-        var dist = Vector3.Distance(origin, dest);
-        var tolerance = MathF.Max(0.25f, MathF.Min(Config.StopDistance - 0.5f, dist - 0.8f));
+        var npcDist = Vector3.Distance(origin, npcDest);
+        var planDist = Vector3.Distance(origin, planTarget);
+        var tolerance = customTolerance ?? MathF.Max(0.25f, MathF.Min(Config.StopDistance - 0.5f, planDist - 0.8f));
 
         try
         {
-            var planId = navex.CreatePlan(origin, dest, mode, tolerance);
+            var planId = navex.CreatePlan(origin, planTarget, mode, tolerance);
             if (planId == 0UL)
             {
                 Say($"无法创建前往 {entry.Name} 的路径计划。");
@@ -195,24 +208,27 @@ public sealed class Plugin : IDalamudPlugin
 
             active = new ActiveNavigation(
                 entry,
-                dest,
+                npcDest,
+                planTarget,
                 planId,
                 client.TerritoryType,
                 mode,
                 tolerance,
-                dist,
+                npcDist,
                 Environment.TickCount64 + 15_000,
-                retriedGround);
+                retriedGround,
+                retriedPartial);
             ActiveStatusText = $"规划路径：{entry.Name}";
             nextPollTick = Environment.TickCount64 + 100;
 
             log.Information(
                 $"[NpcNavigator] CreatePlan id={planId} npc={entry.Name} baseId={entry.BaseId} " +
-                $"from=({origin.X:F1},{origin.Y:F1},{origin.Z:F1}) to=({dest.X:F1},{dest.Y:F1},{dest.Z:F1}) " +
-                $"dist={dist:F1} mode={mode} tol={tolerance:F2} retryGround={retriedGround}");
+                $"from=({origin.X:F1},{origin.Y:F1},{origin.Z:F1}) to=({planTarget.X:F1},{planTarget.Y:F1},{planTarget.Z:F1}) " +
+                $"dist={npcDist:F1} planDist={planDist:F1} mode={mode} tol={tolerance:F2} " +
+                $"retryGround={retriedGround} retryPartial={retriedPartial}");
 
-            if (!retriedGround)
-                SayStatus($"正在规划前往 {entry.Name}（{dist:F1}m）。");
+            if (!retriedGround && !retriedPartial)
+                SayStatus($"正在规划前往 {entry.Name}（{npcDist:F1}m）。");
         }
         catch (Exception ex)
         {
@@ -347,12 +363,13 @@ public sealed class Plugin : IDalamudPlugin
     {
         var destText = info.Destination is { } d ? $"({d.X:F1},{d.Y:F1},{d.Z:F1})" : "null";
         var endToNpc = info.Destination is { } end ? Vector3.Distance(end, session.Destination) : float.PositiveInfinity;
+        var endToTarget = info.Destination is { } endT ? Vector3.Distance(endT, session.PlanTarget) : float.PositiveInfinity;
         var startToEnd = info.Destination is { } end2 ? Vector3.Distance(playerPos, end2) : 0f;
 
         log.Information(
             $"[NpcNavigator] Plan ready id={session.PlanId} npc={session.Entry.Name} mode={session.Mode} " +
             $"pathStatus={info.PathStatus} steps={info.TotalSteps} end={destText} " +
-            $"startToEnd={startToEnd:F1} endToNpc={endToNpc:F1}");
+            $"startToEnd={startToEnd:F1} endToTarget={endToTarget:F1} endToNpc={endToNpc:F1}");
 
         if (info.TotalSteps <= 0)
         {
@@ -360,7 +377,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        if (startToEnd <= 0.5f && endToNpc > Config.StopDistance + 1.0f)
+        if (startToEnd <= 0.5f && endToTarget > Config.StopDistance + 1.0f)
         {
             HandlePlanFailed(session, playerPos, $"终点距目标仍有 {endToNpc:F1}m");
             return;
@@ -385,18 +402,23 @@ public sealed class Plugin : IDalamudPlugin
     private void HandlePlanArrived(ActiveNavigation session, Vector3 playerPos)
     {
         var remaining = Vector3.Distance(playerPos, session.Destination);
+        var remainingToPlan = Vector3.Distance(playerPos, session.PlanTarget);
         var planDest = session.LastPlanDestination is { } d ? $"({d.X:F1},{d.Y:F1},{d.Z:F1})" : "null";
 
         log.Information(
             $"[NpcNavigator] Plan arrived id={session.PlanId} npc={session.Entry.Name} mode={session.Mode} " +
-            $"startDist={session.StartDistance:F1} remaining={remaining:F1} " +
-            $"pathStatus={session.LastPathStatus} steps={session.LastStep}/{session.LastTotalSteps} planDest={planDest}");
+            $"startDist={session.StartDistance:F1} remaining={remaining:F1} remainingToPlan={remainingToPlan:F1} " +
+            $"retryPartial={session.RetriedPartial} pathStatus={session.LastPathStatus} " +
+            $"steps={session.LastStep}/{session.LastTotalSteps} planDest={planDest}");
 
         var arrivedThreshold = MathF.Max(Config.StopDistance + 1.5f, 4.0f);
-        if (remaining <= arrivedThreshold)
+        if (remaining <= arrivedThreshold || (session.RetriedPartial && remainingToPlan <= 2.5f))
         {
             var arrivedEntry = session.Entry;
-            StopNavigation($"已到达 {arrivedEntry.Name}（{remaining:F1}m）。");
+            var msg = session.RetriedPartial && remaining > arrivedThreshold
+                ? $"已到达 {arrivedEntry.Name} 附近（距目标 {remaining:F1}m）。"
+                : $"已到达 {arrivedEntry.Name}（{remaining:F1}m）。";
+            StopNavigation(msg);
             if (Config.AutoTargetOnArrival)
             {
                 var live = catalog.FindLiveObject(arrivedEntry);
@@ -410,9 +432,12 @@ public sealed class Plugin : IDalamudPlugin
         {
             var entry = session.Entry;
             var dest = session.Destination;
+            var planTarget = session.PlanTarget;
+            var retriedPartial = session.RetriedPartial;
             StopNavigation();
             SayStatus($"混合模式未接近 {entry.Name}（仍差 {remaining:F1}m），改用地面模式重试。");
-            StartPlan(entry, playerPos, dest, mode: 1, retriedGround: true);
+            StartPlan(entry, playerPos, dest, planTarget, mode: 1, retriedGround: true, retriedPartial: retriedPartial,
+                customTolerance: retriedPartial ? 0.8f : null);
             return;
         }
 
@@ -421,21 +446,58 @@ public sealed class Plugin : IDalamudPlugin
 
     private void HandlePlanFailed(ActiveNavigation session, Vector3 playerPos, string reason)
     {
+        var planDestText = session.LastPlanDestination is { } pd ? $"({pd.X:F1},{pd.Y:F1},{pd.Z:F1})" : "null";
         log.Warning(
             $"[NpcNavigator] Plan failed id={session.PlanId} npc={session.Entry.Name} mode={session.Mode} " +
-            $"reason={reason} pathStatus={session.LastPathStatus} steps={session.LastTotalSteps}");
+            $"reason={reason} pathStatus={session.LastPathStatus} steps={session.LastTotalSteps} planDest={planDestText} " +
+            $"retryGround={session.RetriedGround} retryPartial={session.RetriedPartial}");
+
+        // PathfindStatus.Partial (3)：目标常位于柜台/栅栏后方，回退导航至最近可达点。
+        if (!session.RetriedPartial &&
+            session.LastPathStatus == 3 &&
+            session.LastPlanDestination is { } partialDest)
+        {
+            var origDist = Vector3.Distance(playerPos, session.Destination);
+            var startToPartial = Vector3.Distance(playerPos, partialDest);
+            var partialToNpc = Vector3.Distance(partialDest, session.Destination);
+
+            if (startToPartial > 1.0f && partialToNpc < origDist - 1.0f)
+            {
+                var entry = session.Entry;
+                var dest = session.Destination;
+                var mode = session.Mode;
+                var retriedGround = session.RetriedGround;
+                StopNavigation();
+                log.Information(
+                    $"[NpcNavigator] Partial fallback npc={entry.Name} mode={mode} " +
+                    $"partial=({partialDest.X:F1},{partialDest.Y:F1},{partialDest.Z:F1}) " +
+                    $"startToPartial={startToPartial:F1} partialToNpc={partialToNpc:F1}");
+                SayStatus($"目标可能位于柜台或障碍后，正在前往最近可达点（距 {entry.Name} {partialToNpc:F1}m）。");
+                StartPlan(entry, playerPos, dest, partialDest, mode, retriedGround, retriedPartial: true, customTolerance: 0.8f);
+                return;
+            }
+        }
 
         if (!session.RetriedGround && session.Mode == 0 && LastNavexStatus.GroundReady)
         {
             var entry = session.Entry;
             var dest = session.Destination;
+            var planTarget = session.PlanTarget;
+            var retriedPartial = session.RetriedPartial;
             StopNavigation();
             SayStatus($"混合模式寻路失败（{reason}），改用地面模式重试。");
-            StartPlan(entry, playerPos, dest, mode: 1, retriedGround: true);
+            StartPlan(entry, playerPos, dest, planTarget, mode: 1, retriedGround: true, retriedPartial: retriedPartial,
+                customTolerance: retriedPartial ? 0.8f : null);
             return;
         }
 
-        StopNavigation($"前往 {session.Entry.Name} 失败（{reason}）。");
+        var detail = session.LastPathStatus switch
+        {
+            3 => "路径不完整，附近无可接近点",
+            0 => "无法规划路径",
+            _ => reason,
+        };
+        StopNavigation($"前往 {session.Entry.Name} 失败（{detail}）。");
     }
 
     private void OnTerritoryChanged(uint _)
