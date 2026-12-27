@@ -15,7 +15,7 @@ https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/pluginmaster.json
 | 插件 | 目录 | 当前版本 | Tag 前缀 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | 城内以太之晶 (`CityAether`) | `plugins/CityAether` | `1.2.0.0` | `city-aether/v*` | 依赖 Navex，自动寻路并开启城内以太之晶或野外风脉泉 |
-| 任务导航 (`QuestNavCN`) | `plugins/QuestNavCN` | `0.2.1.0` | `quest-nav/v*` | 依赖 Navex，一键前往当前地图任务目标或旗标 |
+| 任务导航 (`QuestNavCN`) | `plugins/QuestNavCN` | `0.2.2.0` | `quest-nav/v*` | 依赖 Navex，一键前往当前地图任务目标或旗标 |
 | NPC 导航 (`NpcNavigator`) | `plugins/NpcNavigator` | `0.1.10.0` | `npc-navigator/v*` | 依赖 Navex，查看并搜索当前地图 NPC 与互动点并自动寻路 |
 
 ## 目录结构

@@ -4,7 +4,6 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
-using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using NativeQuestLink = FFXIVClientStructs.FFXIV.Client.UI.Agent.QuestLinkMarker;
 
 namespace QuestNavCN;
@@ -13,10 +12,9 @@ internal sealed record Destination(Vector3 Position, string Name, ushort QuestId
 
 internal sealed class TargetFinder(IClientState client, IObjectTable objects, IDataManager data)
 {
-    private HashSet<uint>? questIcons;
-
-    internal unsafe Destination? Quest(Vector3 origin)
+    internal unsafe Destination? Quest(Vector3 origin, out bool otherMap)
     {
+        otherMap = false;
         var ui = UIState.Instance();
         var map = AgentMap.Instance();
         if (ui == null || map == null)
@@ -35,45 +33,70 @@ internal sealed class TargetFinder(IClientState client, IObjectTable objects, ID
             var questId = quest.QuestId;
             var nearestDistance = float.PositiveInfinity;
             Destination? nearest = null;
+            var remote = false;
+            var pending = false;
             var objectives = quest.Objectives;
             objectives = objectives[..Math.Clamp(quest.ObjectivesCount, 0, objectives.Length)];
-            if (quest.CurrentObjective >= 0 && quest.CurrentObjective < objectives.Length)
-                ReadObjective(ref objectives[quest.CurrentObjective]);
-            if (nearest != null)
-                return nearest;
+            // A current objective on another map takes precedence over local siblings.
+            var current = quest.CurrentObjective;
+            if (current >= 0 && current < objectives.Length && !objectives[current].IsTodoChecked)
+                objectives = objectives.Slice(current, 1);
 
             foreach (ref var objective in objectives)
-                ReadObjective(ref objective);
-
-            if (nearest == null && map->CurrentMapId == client.MapId)
-                ReadLinks(map->MiniMapQuestLinkContainer.Markers, map->MiniMapQuestLinkContainer.MarkerCount);
-            if (nearest == null && map->SelectedMapId == client.MapId)
-                ReadLinks(map->MapQuestLinkContainer.Markers, map->MapQuestLinkContainer.MarkerCount);
-            if (nearest != null)
-                return nearest;
-
-            void ReadObjective(ref QuestTodoList.TrackedQuest.QuestObjective objective)
             {
                 if (objective.IsTodoChecked)
-                    return;
+                    continue;
+
+                pending = true;
+                if (IsOtherMap(objective.TerritoryTypeId, objective.MapId))
+                {
+                    remote = true;
+                    continue;
+                }
 
                 foreach (var entry in objective.LevelEntries)
                     AddLevel(entry.LevelId);
             }
 
+            // Quest links identify the quest, but cannot override a known objective map.
+            if (!remote && nearest == null && map->CurrentMapId == client.MapId)
+                ReadLinks(map->MiniMapQuestLinkContainer.Markers, map->MiniMapQuestLinkContainer.MarkerCount);
+            if (!remote && nearest == null && map->SelectedMapId == client.MapId)
+                ReadLinks(map->MapQuestLinkContainer.Markers, map->MapQuestLinkContainer.MarkerCount);
+            if (nearest != null)
+                return nearest;
+            if (pending || remote)
+            {
+                otherMap = remote;
+                return null;
+            }
+
             void ReadLinks(Span<NativeQuestLink> links, int count)
             {
                 foreach (ref var link in links[..Math.Min(count, links.Length)])
-                    if (link.Valid != 0 && link.QuestId == questId &&
-                        (link.SourceMapId == 0 || link.SourceMapId == client.MapId) &&
-                        (link.TargetMapId == 0 || link.TargetMapId == client.MapId))
-                        AddLevel(link.LevelId);
+                {
+                    if (link.Valid == 0 || link.QuestId != questId ||
+                        (link.SourceMapId != 0 && link.SourceMapId != client.MapId))
+                        continue;
+                    if (link.TargetMapId != 0 && link.TargetMapId != client.MapId)
+                    {
+                        remote = true;
+                        continue;
+                    }
+                    AddLevel(link.LevelId);
+                }
             }
 
             void AddLevel(uint levelId)
             {
-                if (levelId == 0 || !levels.TryGetRow(levelId, out var level) ||
-                    level.Territory.RowId != client.TerritoryType || level.Map.RowId != client.MapId)
+                if (levelId == 0 || !levels.TryGetRow(levelId, out var level))
+                    return;
+                if (IsOtherMap(level.Territory.RowId, level.Map.RowId))
+                {
+                    remote = true;
+                    return;
+                }
+                if (level.Territory.RowId == 0 || level.Map.RowId == 0)
                     return;
 
                 var point = LivePosition(level) ?? new Vector3(level.X, level.Y, level.Z);
@@ -86,8 +109,11 @@ internal sealed class TargetFinder(IClientState client, IObjectTable objects, ID
             }
         }
 
-        return NearbyQuestObject(origin);
+        return null;
     }
+
+    private bool IsOtherMap(uint territory, uint map) =>
+        (territory != 0 && territory != client.TerritoryType) || (map != 0 && map != client.MapId);
 
     internal unsafe bool HasLocalFlag()
     {
@@ -129,46 +155,5 @@ internal sealed class TargetFinder(IClientState client, IObjectTable objects, ID
         }
 
         return nearest;
-    }
-
-    private unsafe Destination? NearbyQuestObject(Vector3 origin)
-    {
-        questIcons ??= GetQuestIcons();
-        Destination? nearest = null;
-        var best = 60f * 60f;
-        foreach (var obj in objects)
-        {
-            if (!obj.IsTargetable || obj.ObjectKind is not (ObjectKind.EventNpc or ObjectKind.EventObj) ||
-                obj.Address == 0 || !questIcons.Contains(((GameObject*)obj.Address)->NamePlateIconId))
-                continue;
-
-            var distance = Vector3.DistanceSquared(origin, obj.Position);
-            if (distance < best)
-            {
-                best = distance;
-                nearest = new Destination(obj.Position, obj.Name.TextValue);
-            }
-        }
-
-        return nearest;
-    }
-
-    private HashSet<uint> GetQuestIcons()
-    {
-        var ids = data.GetExcelSheet<Lumina.Excel.Sheets.Quest>()
-            .Select(q => q.EventIconType.RowId).Where(id => id != 0).ToHashSet();
-        var icons = new HashSet<uint>();
-        foreach (var style in data.GetExcelSheet<EventIconType>())
-        {
-            if (!ids.Contains(style.RowId) || style.NpcIconAvailable == 0)
-                continue;
-
-            for (var offset = 0u; offset < style.IconRange; offset++)
-                icons.Add(style.NpcIconAvailable + offset);
-        }
-
-        foreach (var style in data.GetExcelSheet<EventIconType>())
-            icons.Remove(style.NpcIconInvalid);
-        return icons;
     }
 }

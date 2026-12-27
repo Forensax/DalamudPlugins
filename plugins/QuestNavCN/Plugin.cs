@@ -120,19 +120,33 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+        Destination? target = null;
+        if (!flag)
+        {
+            target = finder.Quest(player.Position, out var otherMap);
+            if (target == null)
+            {
+                Stop(otherMap
+                    ? "当前任务目标在其他地图，请换区或切换楼层后再导航。"
+                    : "无法定位当前任务目标，请确认任务追踪或使用 /qnav flag。");
+                return;
+            }
+        }
+
         if (!nav.IsReady)
         {
             Say("Navex 寻路网格尚未就绪。");
             return;
         }
 
-        Destination? target = flag
-            ? nav.ResolveFlag() is { } point ? new Destination(point, "地图旗标") : null
-            : finder.Quest(player.Position);
         if (target == null)
         {
-            Say(flag ? "旗标附近没有可用的寻路位置。" : "当前地图未找到任务目标，可追踪任务或放置旗标后再试。");
-            return;
+            if (nav.ResolveFlag() is not { } point)
+            {
+                Say("旗标附近没有可用的寻路位置。");
+                return;
+            }
+            target = new Destination(point, "地图旗标");
         }
 
         Stop();
