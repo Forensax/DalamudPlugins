@@ -1,0 +1,44 @@
+name: QuestNav CN 上游维护检查
+
+on:
+  schedule:
+    - cron: "17 1 * * 1" # 北京时间每周一 09:17
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "仅预览检查结果，跳过创建 Issue"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: quest-nav-maintenance
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'Forensax/DalamudPlugins' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [TextAdvance, Navex]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 比对任务导航和 Navex IPC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ inputs.dry_run }}
+          SOURCE: ${{ matrix.source }}
+        run: |
+          args=()
+          if [[ "$PREVIEW" != "true" ]]; then
+            args+=(--publish)
+          fi
+          python3 scripts/check-quest-nav.py "$SOURCE" "${args[@]}"

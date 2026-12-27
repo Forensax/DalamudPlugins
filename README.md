@@ -33,7 +33,8 @@ DalamudPlugins/
 │   ├── build-release.ps1        # 本地构建与打包脚本（使用项目隔离工具与缓存）
 │   └── update-manifest.py       # 更新并校验 pluginmaster.json
 └── .github/workflows/
-    └── release.yml              # 按 <slug>/v<version> 自动构建发布并更新清单
+    ├── release.yml              # 按 <slug>/v<version> 自动构建发布并更新清单
+    └── quest-nav-maintenance.yml # 每周检查任务导航的上游变化
 ```
 
 ## 本地构建
@@ -59,3 +60,12 @@ git push origin npc-navigator/v0.1.5.0
 ```
 
 GitHub Actions 会自动编译打包、创建 Release 并更新 `pluginmaster.json`。也可以在 Actions 页面手动触发 `Release Plugin`。
+
+## QuestNav CN 上游检查
+
+[维护检查](https://github.com/Forensax/DalamudPlugins/actions/workflows/quest-nav-maintenance.yml) 在北京时间每周一 09:17 运行。手动运行时勾选 `dry_run` 可在运行摘要预览结果。
+
+- TextAdvance 跟踪 `master` 中任务目标识别、旗标、飞行和移动相关的代码差异。
+- Navex 跟踪 `main` 中任务导航使用的 IPC 注册、成员签名、移动模式和计划状态枚举。
+
+命中规则后，每个上游在本仓库创建一条带 `[QuestNavCN]` 前缀的 Issue，附上游对比链接和回归检查项。首次基准见 [检查脚本](scripts/check-quest-nav.py)。之后从该上游最近一条机器人 Issue 正文中的提交标记继续比对，关闭 Issue 仍可去重。请保留正文末尾的隐藏标记。
