@@ -25,5 +25,7 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool AutoTargetOnArrival { get; set; } = true;
 
+    public bool ShowInfoInList { get; set; } = true;
+
     public bool PrintChatStatus { get; set; } = true;
 }

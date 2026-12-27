@@ -24,6 +24,7 @@ internal sealed class MainWindow(Plugin plugin)
     private static readonly Vector4 OkColor = new(0.24f, 0.75f, 0.46f, 1.00f);
     private static readonly Vector4 WarnColor = new(0.92f, 0.66f, 0.22f, 1.00f);
     private static readonly Vector4 ErrColor = new(0.88f, 0.34f, 0.32f, 1.00f);
+    private static readonly Vector4 InfoColor = new(0.62f, 0.78f, 0.94f, 1.00f);
     private static readonly Vector4 MutedColor = new(0.64f, 0.66f, 0.70f, 1.00f);
 
     private static readonly string[] NavModeLabels = ["混合", "仅地面", "仅飞行"];
@@ -61,7 +62,7 @@ internal sealed class MainWindow(Plugin plugin)
         if (!IsOpen)
             return;
 
-        ImGui.SetNextWindowSize(new Vector2(540, 440), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new Vector2(580, 440), ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSizeConstraints(new Vector2(400, 260), new Vector2(1200, 1200));
 
         if (!ImGui.Begin("NPC 导航###NpcNavigatorMain", ref IsOpen, ImGuiWindowFlags.NoCollapse))
@@ -157,7 +158,7 @@ internal sealed class MainWindow(Plugin plugin)
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 10f);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10f, 6f));
         ImGui.SetNextItemWidth(avail - clearWidth - spacing);
-        ImGui.InputTextWithHint($"##Search_{id}", "搜索 NPC 名称", ref searchText, 128);
+        ImGui.InputTextWithHint($"##Search_{id}", "搜索名称或称号", ref searchText, 128);
         ImGui.PopStyleVar(2);
 
         if (hasText)
@@ -242,11 +243,27 @@ internal sealed class MainWindow(Plugin plugin)
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(entry.Name);
             var hovered = ImGui.IsItemHovered();
-            if (entry.Kind == ObjectKind.EventObj)
+            if (plugin.Config.ShowInfoInList)
             {
-                ImGui.SameLine(0f, 6f);
-                ImGui.TextColored(WarnColor, "[互动]");
-                hovered |= ImGui.IsItemHovered();
+                if (entry.Kind == ObjectKind.EventObj)
+                {
+                    ImGui.SameLine(0f, 6f);
+                    ImGui.TextColored(WarnColor, "[互动]");
+                    hovered |= ImGui.IsItemHovered();
+                }
+                else if (entry.Kind == ObjectKind.BattleNpc)
+                {
+                    ImGui.SameLine(0f, 6f);
+                    ImGui.TextColored(MutedColor, "[战斗]");
+                    hovered |= ImGui.IsItemHovered();
+                }
+
+                if (!string.IsNullOrWhiteSpace(entry.Title))
+                {
+                    ImGui.SameLine(0f, 6f);
+                    ImGui.TextColored(InfoColor, FormatTitle(entry.Title));
+                    hovered |= ImGui.IsItemHovered();
+                }
             }
             if (hovered)
             {
@@ -260,7 +277,7 @@ internal sealed class MainWindow(Plugin plugin)
                 };
                 ImGui.TextColored(entry.Kind == ObjectKind.EventObj ? WarnColor : MutedColor, typeLabel);
                 if (!string.IsNullOrWhiteSpace(entry.Title))
-                    ImGui.TextColored(MutedColor, entry.Title);
+                    ImGui.TextColored(InfoColor, $"称号: {FormatTitle(entry.Title)}");
                 if (entry.MapCoord is { } mc)
                     ImGui.TextColored(MutedColor, $"坐标: ({mc.X:F1}, {mc.Y:F1})");
                 ImGui.TextColored(MutedColor, $"位置: {entry.Position.X:F1}, {entry.Position.Y:F1}, {entry.Position.Z:F1}");
@@ -368,6 +385,13 @@ internal sealed class MainWindow(Plugin plugin)
             changed = true;
         }
 
+        var showInfoInList = config.ShowInfoInList;
+        if (ImGui.Checkbox("列表显示 NPC 称号与类型", ref showInfoInList))
+        {
+            config.ShowInfoInList = showInfoInList;
+            changed = true;
+        }
+
         var dedup = config.DeduplicateByName;
         if (ImGui.Checkbox("合并同名 NPC（保留最近）", ref dedup))
         {
@@ -398,6 +422,20 @@ internal sealed class MainWindow(Plugin plugin)
             plugin.SaveConfig();
             ForceRefresh();
         }
+    }
+
+    private static string FormatTitle(string raw)
+    {
+        var t = raw.Trim();
+        if (t.Length == 0)
+            return string.Empty;
+
+        if ((t.StartsWith('<') && t.EndsWith('>')) ||
+            (t.StartsWith('«') && t.EndsWith('»')) ||
+            (t.StartsWith('《') && t.EndsWith('》')))
+            return t;
+
+        return $"<{t}>";
     }
 
     private static bool DrawPillButton(
