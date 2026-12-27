@@ -158,7 +158,7 @@ internal sealed class MainWindow(Plugin plugin)
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 10f);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10f, 6f));
         ImGui.SetNextItemWidth(avail - clearWidth - spacing);
-        ImGui.InputTextWithHint($"##Search_{id}", "模糊搜索名称或称号", ref searchText, 128);
+        ImGui.InputTextWithHint($"##Search_{id}", "搜索名称/称号/全拼/缩写", ref searchText, 128);
         ImGui.PopStyleVar(2);
 
         if (hasText)
