@@ -62,9 +62,10 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
 
     internal List<NpcEntry> GetNearbyNpcs(Vector3 playerPos, Configuration config, string filter)
     {
-        var list = new List<NpcEntry>();
+        var list = new List<(NpcEntry Entry, int Score)>();
         var map = GetCurrentMap();
         var trimmed = filter.Trim();
+        var hasFilter = trimmed.Length > 0;
 
         foreach (var obj in objects)
         {
@@ -91,14 +92,13 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 title = resident.Title;
             }
 
-            if (trimmed.Length > 0 &&
-                !name.Contains(trimmed, StringComparison.OrdinalIgnoreCase) &&
-                !title.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+            var score = hasFilter ? FuzzyMatcher.Score(trimmed, name, title) : 1;
+            if (score <= 0)
                 continue;
 
             var pos = obj.Position;
             var dist = Vector3.Distance(playerPos, pos);
-            list.Add(new NpcEntry(
+            list.Add((new NpcEntry(
                 Name: name,
                 Title: title,
                 BaseId: obj.BaseId,
@@ -111,15 +111,10 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 Distance: dist,
                 IsLoaded: true,
                 IsTargetable: obj.IsTargetable,
-                Kind: obj.ObjectKind));
+                Kind: obj.ObjectKind), score));
         }
 
-        list.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-
-        if (config.DeduplicateByName)
-            return Deduplicate(list);
-
-        return list;
+        return FinalizeResults(list, hasFilter, config.DeduplicateByName);
     }
 
     internal List<NpcEntry> GetMapNpcs(Vector3 playerPos, Configuration config, string filter)
@@ -147,15 +142,15 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
             bucket.Add(obj);
         }
 
-        var list = new List<NpcEntry>(cachedMapEntries.Count);
+        var list = new List<(NpcEntry Entry, int Score)>(cachedMapEntries.Count);
+        var hasFilter = trimmed.Length > 0;
         foreach (var info in cachedMapEntries)
         {
             if (info.Kind == ObjectKind.EventObj && !config.IncludeEventObj)
                 continue;
 
-            if (trimmed.Length > 0 &&
-                !info.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase) &&
-                !info.Title.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+            var score = hasFilter ? FuzzyMatcher.Score(trimmed, info.Name, info.Title) : 1;
+            if (score <= 0)
                 continue;
 
             var matchedLive = MatchLive(liveByKey, info);
@@ -168,7 +163,7 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
             if (matchedLive == null && config.HideUnloadedNearby && dist <= UnloadedHideRadius)
                 continue;
 
-            list.Add(new NpcEntry(
+            list.Add((new NpcEntry(
                 Name: info.Name,
                 Title: info.Title,
                 BaseId: info.BaseId,
@@ -181,15 +176,10 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 Distance: dist,
                 IsLoaded: matchedLive != null,
                 IsTargetable: matchedLive?.IsTargetable ?? true,
-                Kind: info.Kind));
+                Kind: info.Kind), score));
         }
 
-        list.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-
-        if (config.DeduplicateByName)
-            return Deduplicate(list);
-
-        return list;
+        return FinalizeResults(list, hasFilter, config.DeduplicateByName);
     }
 
     internal IGameObject? FindLiveObject(NpcEntry entry)
@@ -417,15 +407,37 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         return new Vector2(x, y);
     }
 
-    private static List<NpcEntry> Deduplicate(List<NpcEntry> sorted)
+    private static List<NpcEntry> FinalizeResults(List<(NpcEntry Entry, int Score)> scored, bool sortByScore, bool deduplicate)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var deduped = new List<NpcEntry>(sorted.Count);
-        foreach (var entry in sorted)
+        if (sortByScore)
         {
-            if (seen.Add(entry.Name))
-                deduped.Add(entry);
+            scored.Sort((a, b) =>
+            {
+                var cmp = b.Score.CompareTo(a.Score);
+                return cmp != 0 ? cmp : a.Entry.Distance.CompareTo(b.Entry.Distance);
+            });
         }
-        return deduped;
+        else
+        {
+            scored.Sort((a, b) => a.Entry.Distance.CompareTo(b.Entry.Distance));
+        }
+
+        var result = new List<NpcEntry>(scored.Count);
+        if (deduplicate)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (entry, _) in scored)
+            {
+                if (seen.Add(entry.Name))
+                    result.Add(entry);
+            }
+        }
+        else
+        {
+            foreach (var (entry, _) in scored)
+                result.Add(entry);
+        }
+
+        return result;
     }
 }
