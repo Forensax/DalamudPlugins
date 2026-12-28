@@ -2,7 +2,7 @@
   "Author": "Forensax",
   "Name": "任务导航",
   "InternalName": "QuestNavCN",
-  "AssemblyVersion": "0.3.0.0",
+  "AssemblyVersion": "0.3.1.0",
   "Punchline": "一键前往当前地图的任务目标、搜索范围或旗标。",
   "Description": "依赖 Navex。/qnav 导航，/qnav next 下一个搜索圈，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。",
   "ApplicableVersion": "any",

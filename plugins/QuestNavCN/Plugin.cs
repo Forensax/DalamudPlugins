@@ -8,6 +8,8 @@ using Dalamud.Plugin.Services;
 using DalamudPlugins.Shared.Navex;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using Lumina.Excel.Sheets;
 
 namespace QuestNavCN;
 
@@ -20,11 +22,15 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IClientState client;
     private readonly IObjectTable objects;
     private readonly ICondition conditions;
+    private readonly IDataManager data;
     private readonly IChatGui chat;
     private readonly IPluginLog log;
     private readonly Configuration config;
     private readonly TargetFinder finder;
     private readonly NavexIpc nav;
+    private readonly Dictionary<uint, string> mountNames = new();
+    private List<(uint Id, string Name)> unlockedMounts = [];
+    private string mountSearch = string.Empty;
     private bool settingsOpen;
     private Session? active;
     private Destination? lastArea;
@@ -58,12 +64,14 @@ public sealed class Plugin : IDalamudPlugin
         this.client = client;
         this.objects = objects;
         this.conditions = conditions;
+        this.data = data;
         this.chat = chat;
         this.log = log;
         config = pi.GetPluginConfig() as Configuration ?? new Configuration();
         config.StopDistance = float.IsFinite(config.StopDistance) ? Math.Clamp(config.StopDistance, 1, 10) : 3;
         finder = new TargetFinder(client, objects, data);
         nav = new NavexIpc(pi);
+        LoadMountNames();
 
         if (!commands.AddHandler(Command, new CommandInfo(HandleCommand)
             { HelpMessage = "前往任务目标。next 下一个搜索圈，flag 前往旗标，stop 停止，config 设置。" }))
@@ -200,7 +208,7 @@ public sealed class Plugin : IDalamudPlugin
         if (config.AutoMount && !conditions[ConditionFlag.Mounted] &&
             !conditions[ConditionFlag.Swimming] && !conditions[ConditionFlag.Diving] &&
             Vector3.DistanceSquared(player.Position, target.Position) > 35 * 35 &&
-            TryAction(ActionType.GeneralAction, 9))
+            TrySummonMount())
             session.MountUntil = now + 7_000;
 
         Status($"前往 · {target.Name}");
@@ -431,6 +439,62 @@ public sealed class Plugin : IDalamudPlugin
         TryAction(ActionType.GeneralAction, 4);
     }
 
+    private void LoadMountNames()
+    {
+        var sheet = data.GetExcelSheet<Mount>();
+        foreach (var row in sheet)
+        {
+            if (row.RowId == 0 || row.Order < 0)
+                continue;
+            var name = row.Singular.ExtractText();
+            if (!string.IsNullOrWhiteSpace(name))
+                mountNames[row.RowId] = name;
+        }
+    }
+
+    private unsafe void RefreshUnlockedMounts()
+    {
+        var list = new List<(uint Id, string Name, short Order)>();
+        var state = client.IsLoggedIn ? PlayerState.Instance() : null;
+        if (state != null)
+        {
+            var sheet = data.GetExcelSheet<Mount>();
+            foreach (var row in sheet)
+            {
+                if (row.RowId == 0 || row.Order < 0 || !state->IsMountUnlocked(row.RowId))
+                    continue;
+                if (!mountNames.TryGetValue(row.RowId, out var name))
+                    continue;
+                list.Add((row.RowId, name, row.Order));
+            }
+        }
+        list.Sort((a, b) =>
+        {
+            var orderCmp = a.Order.CompareTo(b.Order);
+            return orderCmp != 0 ? orderCmp : string.Compare(a.Name, b.Name, StringComparison.CurrentCulture);
+        });
+        unlockedMounts = list.ConvertAll(x => (x.Id, x.Name));
+    }
+
+    private string GetMountLabel(uint mountId) =>
+        mountId == 0
+            ? "随机坐骑"
+            : mountNames.TryGetValue(mountId, out var name) ? name : $"未知坐骑 (#{mountId})";
+
+    private unsafe bool TrySummonMount()
+    {
+        if (config.MountId == 0)
+            return TryAction(ActionType.GeneralAction, 9);
+
+        var state = PlayerState.Instance();
+        if (state != null && state->IsMountUnlocked(config.MountId) &&
+            TryAction(ActionType.Mount, config.MountId))
+            return true;
+
+        Status($"无法召唤指定坐骑「{GetMountLabel(config.MountId)}」，已改为随机坐骑。");
+        return TryAction(ActionType.GeneralAction, 9);
+    }
+
     private static unsafe bool TryAction(ActionType type, uint id)
     {
         var actions = ActionManager.Instance();
@@ -472,17 +536,27 @@ public sealed class Plugin : IDalamudPlugin
             Say(text);
     }
 
-    private void OpenSettings() => settingsOpen = true;
+    private void OpenSettings()
+    {
+        settingsOpen = true;
+        RefreshUnlockedMounts();
+    }
 
     private void DrawSettings()
     {
         if (!settingsOpen)
             return;
 
-        ImGui.SetNextWindowSize(new Vector2(380, 245), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new Vector2(400, 290), ImGuiCond.FirstUseEver);
         if (ImGui.Begin("任务导航设置###QuestNavCNConfig", ref settingsOpen, ImGuiWindowFlags.NoCollapse))
         {
-            Toggle("自动使用随机坐骑", config.AutoMount, value => config.AutoMount = value);
+            Toggle("自动上坐骑", config.AutoMount, value => config.AutoMount = value);
+            if (config.AutoMount)
+            {
+                ImGui.Indent();
+                DrawMountSelector();
+                ImGui.Unindent();
+            }
             Toggle("允许飞行", config.AllowFlight, value => config.AllowFlight = value);
             Toggle("自动使用冲刺或速行", config.UseSpeedActions, value => config.UseSpeedActions = value);
             Toggle("卡住或寻路失败时重试一次", config.RetryWhenStuck, value => config.RetryWhenStuck = value);
@@ -495,6 +569,58 @@ public sealed class Plugin : IDalamudPlugin
             }
         }
         ImGui.End();
+    }
+
+    private void DrawMountSelector()
+    {
+        var label = GetMountLabel(config.MountId);
+        ImGui.SetNextItemWidth(220);
+        if (!ImGui.BeginCombo("坐骑", label))
+            return;
+
+        if (ImGui.IsWindowAppearing())
+            RefreshUnlockedMounts();
+
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##MountSearch", "搜索坐骑名称", ref mountSearch, 64);
+        ImGui.Separator();
+
+        var isRandom = config.MountId == 0;
+        if (ImGui.Selectable("随机坐骑", isRandom))
+        {
+            config.MountId = 0;
+            pi.SavePluginConfig(config);
+        }
+        if (isRandom)
+            ImGui.SetItemDefaultFocus();
+
+        if (!client.IsLoggedIn)
+        {
+            ImGui.TextDisabled("登录后可选择已解锁坐骑");
+        }
+        else if (unlockedMounts.Count == 0)
+        {
+            ImGui.TextDisabled("未读取到已解锁坐骑");
+        }
+        else
+        {
+            var query = mountSearch.Trim();
+            foreach (var (id, name) in unlockedMounts)
+            {
+                if (query.Length > 0 && !name.Contains(query, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var selected = config.MountId == id;
+                if (ImGui.Selectable($"{name}##mount_{id}", selected))
+                {
+                    config.MountId = id;
+                    pi.SavePluginConfig(config);
+                }
+                if (selected)
+                    ImGui.SetItemDefaultFocus();
+            }
+        }
+
+        ImGui.EndCombo();
     }
 
     private void Toggle(string label, bool value, Action<bool> setter)
