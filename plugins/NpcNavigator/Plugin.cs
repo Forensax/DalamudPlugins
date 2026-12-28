@@ -532,6 +532,9 @@ public sealed class Plugin : IDalamudPlugin
             case "settings":
                 window.Open(openSettings: true);
                 break;
+            case "dump":
+                DumpNearbyObjects();
+                break;
             case "go":
                 if (rest.Length == 0)
                 {
@@ -552,6 +555,35 @@ public sealed class Plugin : IDalamudPlugin
                 window.Open();
                 break;
         }
+    }
+
+    private void DumpNearbyObjects()
+    {
+        if (GetPlayerPosition() is not { } playerPos)
+        {
+            Say("请先登录游戏。");
+            return;
+        }
+
+        var count = 0;
+        foreach (var obj in objects)
+        {
+            var dist = Vector3.Distance(playerPos, obj.Position);
+            if (dist > 30f)
+                continue;
+
+            var name = obj.Name.TextValue;
+            if (string.IsNullOrWhiteSpace(name))
+                continue;
+
+            count++;
+            log.Information(
+                $"[NpcNavigator][Dump] name={name} kind={obj.ObjectKind}({(int)obj.ObjectKind}) " +
+                $"baseId={obj.BaseId} targetable={obj.IsTargetable} dist={dist:F1} " +
+                $"pos=({obj.Position.X:F1},{obj.Position.Y:F1},{obj.Position.Z:F1})");
+        }
+
+        Say($"已输出 30m 内 {count} 个命名对象到 /xllog。");
     }
 
     private Vector3? GetPlayerPosition() =>
