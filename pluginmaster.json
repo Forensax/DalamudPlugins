@@ -22,6 +22,7 @@
     "DownloadLinkUpdate": "https://github.com/Forensax/DalamudPlugins/releases/download/city-aether/v1.2.0.0/CityAether.zip",
     "LastUpdate": 1798145601,
     "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/CityAether",
+    "IconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/CityAether/icon.png",
     "Changelog": "迁移至 Navex 寻路，复用 shared/Navex 共享 IPC 封装，仅释放插件自身创建的导航计划。",
     "IsHide": false,
     "IsTestingExclusive": false
@@ -34,6 +35,7 @@
     "Description": "依赖 Navex。支持查看附近及当前地图 NPC 列表，按名称搜索，一键选中或自动寻路前往。使用 /npcnav 打开主界面。",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/NpcNavigator",
+    "IconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/NpcNavigator/icon.png",
     "Tags": [
       "NPC",
       "导航",
@@ -61,6 +63,7 @@
     "Description": "依赖 Navex。/qnav 导航，/qnav next 下一个搜索圈，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/QuestNavCN",
+    "IconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/QuestNavCN/icon.png",
     "Tags": [
       "任务",
       "导航",

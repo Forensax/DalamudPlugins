@@ -7,7 +7,8 @@
     "zipName": "CityAether.zip",
     "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/CityAether",
     "upstreamRepo": "https://github.com/Forensax/CityAether",
-    "upstreamBranch": "master"
+    "upstreamBranch": "master",
+    "iconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/CityAether/icon.png"
   },
   {
     "slug": "quest-nav",
@@ -17,7 +18,8 @@
     "zipName": "QuestNavCN.zip",
     "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/QuestNavCN",
     "upstreamRepo": "https://github.com/Forensax/QuestNavCN",
-    "upstreamBranch": "main"
+    "upstreamBranch": "main",
+    "iconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/QuestNavCN/icon.png"
   },
   {
     "slug": "npc-navigator",
@@ -27,6 +29,7 @@
     "zipName": "NpcNavigator.zip",
     "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/NpcNavigator",
     "upstreamRepo": "https://github.com/Forensax/NpcNavigator",
-    "upstreamBranch": "main"
+    "upstreamBranch": "main",
+    "iconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/NpcNavigator/icon.png"
   }
 ]

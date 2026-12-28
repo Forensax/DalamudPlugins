@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Rounded squircle badge (Flat Design + Swiss Minimal) -->
+  <rect x="20" y="20" width="472" height="472" rx="108" fill="#0F172A" stroke="#334155" stroke-width="10"/>
+
+  <!-- Subtle optical alignment ring (shared geometry across all 3 logos) -->
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#1E293B" stroke-width="6"/>
+
+  <!-- Dashed quest search ring base (symmetric, matches CityAether & NpcNavigator baseline) -->
+  <path d="M 164 370 Q 256 410 348 370" fill="none" stroke="#F97316" stroke-width="20" stroke-linecap="round" stroke-dasharray="28 26"/>
+
+  <!-- Centered solid flat quest diamond beacon -->
+  <polygon points="256,98 368,210 256,322 144,210" fill="#F97316"/>
+  <!-- Flat geometric facet highlight (no gradient) -->
+  <polygon points="256,98 368,210 256,210" fill="#FB923C"/>
+
+  <!-- Crisp inner compass star in #0F172A cutout + #F8FAFC -->
+  <polygon points="256,140 326,210 256,280 186,210" fill="#0F172A"/>
+  <polygon points="256,154 273,193 312,210 273,227 256,266 239,227 200,210 239,193" fill="#F8FAFC"/>
+
+  <!-- Subtle origin waypoint dot (matches CityAether accent dot balance) -->
+  <circle cx="136" cy="348" r="18" fill="#F8FAFC"/>
+  <circle cx="136" cy="348" r="7" fill="#F97316"/>
+</svg>
