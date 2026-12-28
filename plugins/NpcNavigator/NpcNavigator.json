@@ -7,6 +7,7 @@
   "Description": "依赖 Navex。支持查看附近及当前地图 NPC 列表，按名称搜索，一键选中或自动寻路前往。使用 /npcnav 打开主界面。",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 15,
-  "RepoUrl": "https://github.com/Forensax/NpcNavigator",
+  "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/NpcNavigator",
+  "IconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/NpcNavigator/icon.png",
   "Tags": ["NPC", "导航", "寻路", "Navex"]
 }

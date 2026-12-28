@@ -8,5 +8,6 @@
   "ApplicableVersion": "any",
   "DalamudApiLevel": 15,
   "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/QuestNavCN",
+  "IconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/QuestNavCN/icon.png",
   "Tags": ["任务", "导航", "寻路"]
 }
