@@ -8,11 +8,11 @@ using NativeQuestLink = FFXIVClientStructs.FFXIV.Client.UI.Agent.QuestLinkMarker
 
 namespace QuestNavCN;
 
-internal sealed record Destination(Vector3 Position, string Name, ushort QuestId = 0);
+internal sealed record Destination(Vector3 Position, string Name, ushort QuestId = 0, float Radius = 0);
 
 internal sealed class TargetFinder(IClientState client, IObjectTable objects, IDataManager data)
 {
-    internal unsafe Destination? Quest(Vector3 origin, out bool otherMap)
+    internal unsafe Destination? Quest(Vector3 origin, out bool otherMap, Destination? previous = null)
     {
         otherMap = false;
         var ui = UIState.Instance();
@@ -33,6 +33,7 @@ internal sealed class TargetFinder(IClientState client, IObjectTable objects, ID
             var questId = quest.QuestId;
             var nearestDistance = float.PositiveInfinity;
             Destination? nearest = null;
+            var areas = new List<Destination>();
             var remote = false;
             var pending = false;
             var objectives = quest.Objectives;
@@ -55,20 +56,81 @@ internal sealed class TargetFinder(IClientState client, IObjectTable objects, ID
                 }
 
                 foreach (var entry in objective.LevelEntries)
+                {
+                    if (entry.Radius > 1 && float.IsFinite(entry.Radius))
+                    {
+                        var center = new Vector3(entry.X, entry.Y, entry.Z);
+                        if (entry.LevelId != 0 && levels.TryGetRow(entry.LevelId, out var row))
+                        {
+                            if (IsOtherMap(row.Territory.RowId, row.Map.RowId))
+                            {
+                                remote = true;
+                                continue;
+                            }
+                            if (row.Territory.RowId == client.TerritoryType && row.Map.RowId == client.MapId)
+                            {
+                                AddArea(center == Vector3.Zero ? new(row.X, row.Y, row.Z) : center, entry.Radius);
+                                continue;
+                            }
+                        }
+                        if (objective.TerritoryTypeId == client.TerritoryType && objective.MapId == client.MapId)
+                            AddArea(center, entry.Radius);
+                        continue;
+                    }
                     AddLevel(entry.LevelId);
+                }
+            }
+
+            // Some search areas exist only in the active quest's map overlay.
+            if (!remote && nearest == null && areas.Count == 0 && (pending || objectives.Length == 0))
+            {
+                var overlay = FFXIVClientStructs.FFXIV.Client.Game.UI.Map.Instance();
+                if (overlay != null)
+                {
+                    foreach (ref var group in overlay->QuestMarkers)
+                    {
+                        if (group.ObjectiveId != questId && group.ObjectiveId != 0x10000u + questId)
+                            continue;
+                        foreach (var marker in group.MarkerData)
+                        {
+                            if (marker.TerritoryTypeId == client.TerritoryType && marker.MapId == client.MapId &&
+                                (marker.Flags & 1) == 0 && marker.Radius > 1)
+                                AddArea(marker.Position, marker.Radius);
+                        }
+                    }
+                }
             }
 
             // Quest links identify the quest, but cannot override a known objective map.
-            if (!remote && nearest == null && map->CurrentMapId == client.MapId)
+            if (!remote && nearest == null && areas.Count == 0 && map->CurrentMapId == client.MapId)
                 ReadLinks(map->MiniMapQuestLinkContainer.Markers, map->MiniMapQuestLinkContainer.MarkerCount);
-            if (!remote && nearest == null && map->SelectedMapId == client.MapId)
+            if (!remote && nearest == null && areas.Count == 0 && map->SelectedMapId == client.MapId)
                 ReadLinks(map->MapQuestLinkContainer.Markers, map->MapQuestLinkContainer.MarkerCount);
+            if (areas.Count > 0)
+            {
+                // Keep game order stable when cycling, even after the player moves.
+                var index = previous?.QuestId == questId
+                    ? areas.FindIndex(a => a.Position == previous.Position) : -1;
+                if (index < 0)
+                    index = areas.IndexOf(areas.MinBy(a => Vector3.DistanceSquared(origin, a.Position))!);
+                else
+                    index = (index + 1) % areas.Count;
+                return areas[index] with { Name = $"{name} · 搜索范围 {index + 1}/{areas.Count}" };
+            }
             if (nearest != null)
                 return nearest;
             if (pending || remote)
             {
                 otherMap = remote;
                 return null;
+            }
+
+            void AddArea(Vector3 center, float radius)
+            {
+                if (!float.IsFinite(radius) || !float.IsFinite(Vector3.DistanceSquared(origin, center)) ||
+                    center == Vector3.Zero || areas.Any(a => a.Position == center))
+                    return;
+                areas.Add(new Destination(center, name, questId, radius));
             }
 
             void ReadLinks(Span<NativeQuestLink> links, int count)
@@ -98,6 +160,14 @@ internal sealed class TargetFinder(IClientState client, IObjectTable objects, ID
                 }
                 if (level.Territory.RowId == 0 || level.Map.RowId == 0)
                     return;
+
+                // Only range markers use Level.Radius as a search radius. Other
+                // Level types also store unrelated values in this column.
+                if (level.Type == 40 && level.Radius > 1)
+                {
+                    AddArea(new(level.X, level.Y, level.Z), level.Radius);
+                    return;
+                }
 
                 var point = LivePosition(level) ?? new Vector3(level.X, level.Y, level.Z);
                 var distance = Vector3.DistanceSquared(origin, point);

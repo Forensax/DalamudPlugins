@@ -27,6 +27,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly NavexIpc nav;
     private bool settingsOpen;
     private Session? active;
+    private Destination? lastArea;
     private long nextUpdate;
 
     private sealed class Session(Destination target, uint territory, uint map, float range, long now)
@@ -65,7 +66,7 @@ public sealed class Plugin : IDalamudPlugin
         nav = new NavexIpc(pi);
 
         if (!commands.AddHandler(Command, new CommandInfo(HandleCommand)
-            { HelpMessage = "前往任务目标。flag 前往旗标，stop 停止，config 设置。" }))
+            { HelpMessage = "前往任务目标。next 下一个搜索圈，flag 前往旗标，stop 停止，config 设置。" }))
             throw new InvalidOperationException("无法注册 /qnav。");
         framework.Update += Update;
         pi.UiBuilder.Draw += DrawSettings;
@@ -83,6 +84,9 @@ public sealed class Plugin : IDalamudPlugin
                 case "quest":
                     Start(false);
                     break;
+                case "next":
+                    Start(false, true);
+                    break;
                 case "flag":
                     Start(true);
                     break;
@@ -95,7 +99,7 @@ public sealed class Plugin : IDalamudPlugin
                     OpenSettings();
                     break;
                 default:
-                    Say("/qnav 前往任务目标，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 设置。");
+                    Say("/qnav 前往任务目标，/qnav next 下一个搜索圈，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 设置。");
                     break;
             }
         }
@@ -105,7 +109,7 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private void Start(bool flag)
+    private void Start(bool flag, bool next = false)
     {
         var player = objects.LocalPlayer;
         if (player == null || !CanNavigate() || conditions[ConditionFlag.Casting] || client.MapId == 0)
@@ -123,7 +127,7 @@ public sealed class Plugin : IDalamudPlugin
         Destination? target = null;
         if (!flag)
         {
-            target = finder.Quest(player.Position, out var otherMap);
+            target = finder.Quest(player.Position, out var otherMap, next ? lastArea : null);
             if (target == null)
             {
                 Stop(otherMap
@@ -131,6 +135,12 @@ public sealed class Plugin : IDalamudPlugin
                     : "无法定位当前任务目标，请确认任务追踪或使用 /qnav flag。");
                 return;
             }
+        }
+
+        if (next && target?.Radius == 0)
+        {
+            Say("当前任务没有搜索范围。");
+            return;
         }
 
         if (!nav.IsReady)
@@ -156,8 +166,27 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+        var range = config.StopDistance;
+        if (target.Radius > 0)
+        {
+            lastArea = target;
+            var extent = target.Radius * 0.6f;
+            if (nav.GroundReady && nav.NearestGround(target.Position, new(extent, 30, extent)) is { } ground)
+            {
+                var offset = new Vector2(ground.X - target.Position.X, ground.Z - target.Position.Z).Length();
+                if (offset <= extent)
+                {
+                    range = Math.Min(range, target.Radius - offset);
+                    target = target with { Position = ground };
+                }
+            }
+            range = Math.Min(range, target.Radius * 0.8f);
+        }
+        else
+            lastArea = null;
+
         var now = Environment.TickCount64;
-        var session = new Session(target, client.TerritoryType, client.MapId, config.StopDistance, now)
+        var session = new Session(target, client.TerritoryType, client.MapId, range, now)
         {
             QuestSequence = ReadQuestSequence(target.QuestId),
         };
@@ -352,7 +381,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         // Keep the chosen endpoint slightly inside the requested stop distance.
-        session.PlanId = nav.CreatePlan(origin, session.Target.Position, session.Fly ? NavexMoveMode.Flight : NavexMoveMode.Ground, session.Range - 0.5f);
+        session.PlanId = nav.CreatePlan(origin, session.Target.Position, session.Fly ? NavexMoveMode.Flight : NavexMoveMode.Ground, Math.Max(0, session.Range - 0.5f));
         if (session.PlanId == 0)
         {
             Retry(session, "Navex 未能创建导航计划。");

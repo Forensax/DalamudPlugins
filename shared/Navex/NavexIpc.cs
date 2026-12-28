@@ -90,6 +90,9 @@ internal sealed class NavexIpc(IDalamudPluginInterface pi)
         }
     }
 
+    internal Vector3? NearestGround(Vector3 point, Vector3 halfExtents) =>
+        pi.GetIpcSubscriber<Vector3, Vector3, Vector3?>("Navex.Query.Ground.NearestPoint").InvokeFunc(point, halfExtents);
+
     internal Vector3? ResolveFlag() =>
         pi.GetIpcSubscriber<Vector3?>("Navex.Query.ResolveFlag").InvokeFunc();
 

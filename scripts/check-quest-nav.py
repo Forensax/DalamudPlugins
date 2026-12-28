@@ -105,6 +105,7 @@ ENDPOINTS = {
     "Nav.IsReady": (RUNTIME + "NavDataLoader.cs", "IsReady"),
     "Nav.IsGroundReady": (RUNTIME + "NavDataLoader.cs", "IsGroundReady"),
     "Nav.IsFlightReady": (RUNTIME + "NavDataLoader.cs", "IsFlightReady"),
+    "Query.Ground.NearestPoint": (RUNTIME + "NavigationService.cs", "FindNearestGroundPoint"),
     "Query.ResolveFlag": (RUNTIME + "NavigationService.cs", "ResolveFlag"),
     "Move.CurrentPlanID": (RUNTIME + "NavigationMoveExecutor.cs", "CurrentPlanID"),
     "Move.Execute": (RUNTIME + "NavigationMoveExecutor.cs", "ExecutePlan"),
