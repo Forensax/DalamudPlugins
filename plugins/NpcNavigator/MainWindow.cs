@@ -30,6 +30,7 @@ internal sealed class MainWindow(Plugin plugin)
     private static readonly string[] NavModeLabels = ["混合", "仅地面", "仅飞行"];
 
     public bool IsOpen;
+    private bool wasOpen;
     private bool requestSettingsTab;
     private string searchText = string.Empty;
     private List<NpcEntry> cachedNearby = [];
@@ -39,6 +40,8 @@ internal sealed class MainWindow(Plugin plugin)
 
     public void Open(bool openSettings = false)
     {
+        if (!IsOpen)
+            ClearSearch();
         IsOpen = true;
         if (openSettings)
             requestSettingsTab = true;
@@ -49,7 +52,16 @@ internal sealed class MainWindow(Plugin plugin)
     {
         IsOpen = !IsOpen;
         if (IsOpen)
+        {
+            ClearSearch();
             ForceRefresh();
+        }
+    }
+
+    private void ClearSearch()
+    {
+        searchText = string.Empty;
+        lastFilter = string.Empty;
     }
 
     public void ForceRefresh()
@@ -60,7 +72,17 @@ internal sealed class MainWindow(Plugin plugin)
     public void Draw()
     {
         if (!IsOpen)
+        {
+            wasOpen = false;
             return;
+        }
+
+        if (!wasOpen)
+        {
+            wasOpen = true;
+            ClearSearch();
+            ForceRefresh();
+        }
 
         ImGui.SetNextWindowSize(new Vector2(580, 440), ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSizeConstraints(new Vector2(400, 260), new Vector2(1200, 1200));
@@ -168,7 +190,7 @@ internal sealed class MainWindow(Plugin plugin)
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(0f, 6f));
             if (ImGui.Button($"×##Clear_{id}", new Vector2(clearWidth, 0f)))
             {
-                searchText = string.Empty;
+                ClearSearch();
                 ForceRefresh();
             }
             ImGui.PopStyleVar(2);

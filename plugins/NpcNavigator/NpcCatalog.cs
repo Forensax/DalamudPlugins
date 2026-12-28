@@ -142,21 +142,18 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
             bucket.Add(obj);
         }
 
-        var list = new List<(NpcEntry Entry, int Score)>(cachedMapEntries.Count + 16);
-        var matchedAddresses = new HashSet<nint>();
+        var list = new List<(NpcEntry Entry, int Score)>(cachedMapEntries.Count);
         var hasFilter = trimmed.Length > 0;
         foreach (var info in cachedMapEntries)
         {
             if (info.Kind == ObjectKind.EventObj && !config.IncludeEventObj)
                 continue;
 
-            var matchedLive = MatchLive(liveByKey, info);
-            if (matchedLive != null)
-                matchedAddresses.Add(matchedLive.Address);
-
             var score = hasFilter ? FuzzyMatcher.Score(trimmed, info.Name, info.Title) : 1;
             if (score <= 0)
                 continue;
+
+            var matchedLive = MatchLive(liveByKey, info);
 
             if (matchedLive != null && config.OnlyTargetable && !matchedLive.IsTargetable)
                 continue;
@@ -180,48 +177,6 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
                 IsLoaded: matchedLive != null,
                 IsTargetable: matchedLive?.IsTargetable ?? true,
                 Kind: info.Kind), score));
-        }
-
-        // 合并当前已加载但未出现在静态 Level 表中的动态 NPC / 互动点（例如脚本生成的任务互动点、MapId=0 记录等）
-        var map = GetCurrentMap();
-        foreach (var obj in objects)
-        {
-            if (matchedAddresses.Contains(obj.Address))
-                continue;
-
-            var isEventNpc = obj.ObjectKind == ObjectKind.EventNpc;
-            var isEventObj = obj.ObjectKind == ObjectKind.EventObj;
-            if (!isEventNpc && !(config.IncludeEventObj && isEventObj))
-                continue;
-
-            if (config.OnlyTargetable && !obj.IsTargetable)
-                continue;
-
-            var name = obj.Name.TextValue;
-            if (string.IsNullOrWhiteSpace(name))
-                continue;
-
-            var title = isEventNpc && obj.BaseId != 0 ? GetResident(obj.BaseId).Title : string.Empty;
-            var score = hasFilter ? FuzzyMatcher.Score(trimmed, name, title) : 1;
-            if (score <= 0)
-                continue;
-
-            var pos = obj.Position;
-            var dist = Vector3.Distance(playerPos, pos);
-            list.Add((new NpcEntry(
-                Name: name,
-                Title: title,
-                BaseId: obj.BaseId,
-                SecondaryBaseId: 0,
-                EntityId: SanitizeEntityId(obj.EntityId),
-                ObjectIndex: obj.ObjectIndex,
-                Address: obj.Address,
-                Position: pos,
-                MapCoord: ToMapCoord(pos, map),
-                Distance: dist,
-                IsLoaded: true,
-                IsTargetable: obj.IsTargetable,
-                Kind: obj.ObjectKind), score));
         }
 
         return FinalizeResults(list, hasFilter, config.DeduplicateByName);
@@ -356,12 +311,9 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         }
 
         var source = exactMatches.Count > 0 ? exactMatches : fallbackMatches;
-        // 仅在单地图区域（Map.RowId==0 不会跨层混入）额外补入未标记 MapId 的 EObj/ENpc 记录
-        var includeUnmapped = exactMatches.Count > 0 && fallbackMatches.Count > 0 && IsSingleMapTerritory(territoryId);
-        var combined = includeUnmapped ? [.. exactMatches, .. fallbackMatches] : source;
         var seen = new HashSet<(ObjectKind Kind, uint BaseId, int X, int Z)>();
 
-        foreach (var (level, kind, secondaryId) in combined)
+        foreach (var (level, kind, secondaryId) in source)
         {
             var baseId = level.Object.RowId;
             var pos = new Vector3(level.X, level.Y, level.Z);
@@ -380,8 +332,6 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
             else
             {
                 name = GetEObjName(baseId);
-                if (string.IsNullOrWhiteSpace(name) && secondaryId != 0)
-                    name = GetEObjName(secondaryId);
             }
 
             if (string.IsNullOrWhiteSpace(name))
@@ -416,21 +366,6 @@ internal sealed class NpcCatalog(IClientState client, IObjectTable objects, IDat
         var empty = (string.Empty, string.Empty);
         residentCache[baseId] = empty;
         return empty;
-    }
-
-    private bool IsSingleMapTerritory(uint territoryId)
-    {
-        var maps = data.GetExcelSheet<Map>();
-        if (maps == null)
-            return false;
-
-        var count = 0;
-        foreach (var m in maps)
-        {
-            if (m.TerritoryType.RowId == territoryId && ++count > 1)
-                return false;
-        }
-        return count <= 1;
     }
 
     private string GetEObjName(uint baseId)
