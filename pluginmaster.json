@@ -86,7 +86,7 @@
     "Author": "Forensax",
     "Name": "任务导航",
     "InternalName": "QuestNavCN",
-    "AssemblyVersion": "0.3.3.0",
+    "AssemblyVersion": "0.3.4.0",
     "Description": "依赖 Navex。/qnav 导航，/qnav next 下一个搜索圈，/qnav flag 前往旗标，/qnav stop 停止，/qnav config 打开设置。",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/QuestNavCN",
@@ -103,10 +103,10 @@
     "IconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/QuestNavCN/icon.png",
     "Punchline": "一键前往当前地图的任务目标、搜索范围或旗标。",
     "AcceptsFeedback": true,
-    "DownloadLinkInstall": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.3.3.0/QuestNavCN.zip",
-    "DownloadLinkUpdate": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.3.3.0/QuestNavCN.zip",
-    "LastUpdate": 1798487509,
-    "Changelog": "回退 0.3.2.0 改动，恢复 0.3.1.0 逻辑并升至 0.3.3.0 便于卫月直接覆盖更新。",
+    "DownloadLinkInstall": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.3.4.0/QuestNavCN.zip",
+    "DownloadLinkUpdate": "https://github.com/Forensax/DalamudPlugins/releases/download/quest-nav/v0.3.4.0/QuestNavCN.zip",
+    "LastUpdate": 1798555620,
+    "Changelog": "当排在前面的追踪任务位于其他地图时，自动跳过并继续匹配当前地图的其他追踪任务（含支线）；当前地图无可用目标时仍提示换区。",
     "IsHide": false,
     "IsTestingExclusive": false
   }
