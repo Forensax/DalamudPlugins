@@ -9,13 +9,15 @@ foreach (var mode in new uint[] { 0, 1, 2 })
     var placement = game.Placement;
     using var profile = new PowerProfile(game, directory);
     profile.Enable();
+    Check(game.Values["IsSndMaster"] == 1 && game.Values["SoundMaster"] == 37);
     var firstJournal = File.ReadAllBytes(journal);
     profile.Tick();
     Check(profile.Active && game.Size == (1280, 720) && game.Values["GraphicsRezoScale"] == 50);
     profile.Enable();
     Check(firstJournal.SequenceEqual(File.ReadAllBytes(journal)));
     game.MoveToSideScreen();
-    profile.Restore();
+    profile.Disable();
+    Check(game.Values["IsSndMaster"] == 0);
     Finish(profile);
     Check(game.MonitorDevice == "original");
     Check(game.Placement.Left == placement.Left && original.All(x => game.Values[x.Key] == x.Value));
@@ -31,6 +33,7 @@ foreach (var mode in new uint[] { 0, 1, 2 })
     // Restart recovery from the actual serialized record, with stale mode and graphics values.
     var legacy = System.Text.Json.Nodes.JsonNode.Parse(firstJournal)!.AsObject();
     legacy.Remove("MonitorDevice");
+    legacy["Settings"]!.AsObject().Remove("IsSndMaster");
     File.WriteAllText(journal, legacy.ToJsonString());
     game.MoveToSideScreen();
     game.Values["ScreenMode"] = 0;
@@ -49,8 +52,10 @@ foreach (var mode in new uint[] { 0, 1, 2 })
     Check(original.All(x => game.Values[x.Key] == x.Value));
     Check(!File.Exists(journal) && game.MonitorDevice == "original");
 
+    game.Values["IsSndMaster"] = 1;
     profile.Enable();
-    profile.Restore(); // cancel while the requested mode is still being applied
+    profile.Disable(); // cancel while the requested mode is still being applied
+    Check(game.Values["IsSndMaster"] == 0 && game.Values["SoundMaster"] == 37);
     Finish(profile);
 }
 File.Delete(Path.Combine(directory, "display.lock"));
@@ -73,7 +78,7 @@ internal sealed class Display(uint originalMode) : IGameDisplay
     {
         ["ScreenMode"] = originalMode, ["ScreenWidth"] = 1406, ["ScreenHeight"] = 782,
         ["FullScreenWidth"] = 2560, ["FullScreenHeight"] = 1440, ["Refreshrate"] = 165,
-        ["ScreenLeft"] = 42, ["ScreenTop"] = 17, ["SSAO_DX11"] = 6, ["GraphicsRezoScale"] = 90
+        ["IsSndMaster"] = 0, ["SoundMaster"] = 37, ["ScreenLeft"] = 42, ["ScreenTop"] = 17, ["SSAO_DX11"] = 6, ["GraphicsRezoScale"] = 90
     };
     public string MonitorDevice { get; private set; } = "original";
     public void MoveToSideScreen() => MonitorDevice = "secondary";

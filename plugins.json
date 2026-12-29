@@ -38,6 +38,7 @@
     "csproj": "plugins/BackgroundSaver/BackgroundSaver.csproj",
     "internalName": "BackgroundSaver",
     "zipName": "BackgroundSaver.zip",
-    "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/BackgroundSaver"
+    "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/BackgroundSaver",
+    "iconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/BackgroundSaver/icon.png"
   }
 ]

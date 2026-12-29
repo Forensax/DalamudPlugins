@@ -14,9 +14,11 @@
 | `CityAether` 主色 | `#0EA5E9` | 6.7:1 | Navigation Blue |
 | `QuestNavCN` 主色 | `#F97316` | 6.5:1 | Hyperlocal / Local Events Orange |
 | `NpcNavigator` 主色 | `#10B981` | 7.2:1 | Hyperlocal Location Green |
+| `BackgroundSaver` 主色 | `#A78BFA` | 6.6:1 | 节能紫 |
 
 ## 图标语义
 
 - `city-aether.svg`：实心菱形以太水晶 + 内部菱形镂空 + 单道简洁风脉弧线
 - `quest-nav.svg`：实心任务菱形信标 + 四角星指北针 + 单道虚线搜索圈与路线点
 - `npc-navigator.svg`：实心定位水滴图钉 + 简洁人物半身剪影 + 底部定位基准弧
+- `background-saver.svg`：紫色显示器与节能叶片，白色支架和叶脉

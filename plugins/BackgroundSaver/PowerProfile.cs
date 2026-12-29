@@ -4,6 +4,7 @@ namespace BackgroundSaver;
 
 internal sealed class PowerProfile(IGameDisplay game, string directory) : IDisposable
 {
+    private const string MasterMute = "IsSndMaster";
     private enum Stage { Idle, Applying, Active, PrepareMonitor, MoveMonitor, RestoreMode, RestorePlacement, Verify, Failed }
     private Stage stage;
     private Snapshot? saved;
@@ -86,12 +87,9 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
             foreach (var key in Lowest) Target(key, 0);
             foreach (var key in new[] { "LodType_DX11", "OcclusionCulling_DX11", "ShadowLOD_DX11", "ShadowBgLOD" }) Target(key, 1);
             Target("GraphicsRezoScale", 50);
-            using (var file = File.Create(journal + ".tmp"))
-            {
-                JsonSerializer.Serialize(file, original, Json);
-                file.Flush(true);
-            }
-            File.Move(journal + ".tmp", journal);
+            original.Settings[MasterMute] = Read(MasterMute);
+            targets[MasterMute] = 1;
+            SaveJournal(original, false);
             saved = original;
             foreach (var (key, value) in targets) Write(key, value);
             var normal = placement;
@@ -108,6 +106,30 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
             else Release();
             throw;
         }
+    }
+
+    private void SaveJournal(Snapshot snapshot, bool replace)
+    {
+        using (var file = File.Create(journal + ".tmp"))
+        {
+            JsonSerializer.Serialize(file, snapshot, Json);
+            file.Flush(true);
+        }
+        File.Move(journal + ".tmp", journal, replace);
+    }
+
+    public void Disable()
+    {
+        Restore();
+        // Older journals predate audio control. Leave those sessions' sound alone.
+        if (saved == null || !saved.Settings.TryGetValue(MasterMute, out var previous)) return;
+        if (previous != 0)
+        {
+            saved.Settings[MasterMute] = 0;
+            try { SaveJournal(saved, true); }
+            catch { saved.Settings[MasterMute] = previous; throw; }
+        }
+        Write(MasterMute, 0);
     }
 
     private void Begin(Stage next)

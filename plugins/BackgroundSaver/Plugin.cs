@@ -83,7 +83,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         lastFrame = 0;
         if (value) profile.Enable();
-        else profile.Restore();
+        else profile.Disable();
     }
 
     private void LimitFrame(IFramework _)
