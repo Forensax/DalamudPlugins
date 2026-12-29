@@ -6,6 +6,7 @@ on:
       - "city-aether/v*"
       - "quest-nav/v*"
       - "npc-navigator/v*"
+      - "background-saver/v*"
   workflow_dispatch:
     inputs:
       plugin:
@@ -16,6 +17,7 @@ on:
           - city-aether
           - quest-nav
           - npc-navigator
+          - background-saver
       version:
         description: "版本号（例如 1.1.1.0，不含 v 前缀）"
         required: true

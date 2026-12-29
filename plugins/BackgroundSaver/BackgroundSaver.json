@@ -1,0 +1,16 @@
+{
+  "Author": "Forensax",
+  "Name": "后台节能",
+  "InternalName": "BackgroundSaver",
+  "AssemblyVersion": "1.0.0.0",
+  "Punchline": "手动切换挂机限帧。",
+  "Description": "输入 /bgsaver 开启或关闭节能。默认 2 FPS，可设置 1–30 FPS。",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/BackgroundSaver",
+  "Tags": [
+    "性能",
+    "后台",
+    "限帧"
+  ]
+}

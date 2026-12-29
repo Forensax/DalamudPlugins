@@ -9,5 +9,8 @@
     <Project Path="plugins/NpcNavigator/NpcNavigator.csproj">
       <Platform Project="x64" />
     </Project>
+    <Project Path="plugins/BackgroundSaver/BackgroundSaver.csproj">
+      <Platform Project="x64" />
+    </Project>
   </Folder>
 </Solution>
