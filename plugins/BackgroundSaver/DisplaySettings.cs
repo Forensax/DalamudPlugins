@@ -12,6 +12,7 @@ public struct WindowPlacement
 public sealed class Snapshot
 {
     public Dictionary<string, uint> Settings { get; set; } = new();
+    public string? MonitorDevice { get; set; }
     public WindowPlacement Placement { get; set; }
     public int ClientWidth { get; set; }
     public int ClientHeight { get; set; }
@@ -23,6 +24,9 @@ internal interface IGameDisplay
     void Write(string key, uint value);
     uint Allowed(string key, uint value);
     bool Busy { get; }
+    string MonitorDevice { get; }
+    bool OnOriginalMonitor(Snapshot snapshot);
+    void MoveToOriginalMonitor(Snapshot snapshot);
     WindowPlacement Placement { get; set; }
     (int Width, int Height) Size { get; }
     void ChangeMode(uint mode, int width, int height, uint refresh);

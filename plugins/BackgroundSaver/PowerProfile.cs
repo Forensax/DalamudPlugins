@@ -4,12 +4,13 @@ namespace BackgroundSaver;
 
 internal sealed class PowerProfile(IGameDisplay game, string directory) : IDisposable
 {
-    private enum Stage { Idle, Applying, Active, RestoreMode, RestorePlacement, Verify, Failed }
+    private enum Stage { Idle, Applying, Active, PrepareMonitor, MoveMonitor, RestoreMode, RestorePlacement, Verify, Failed }
     private Stage stage;
     private Snapshot? saved;
     private FileStream? lease;
     private long deadline;
     private int matchingFrames;
+    private int monitorRetries;
     private Dictionary<string, uint> targets = new();
     private readonly string journal = Path.Combine(directory, "display-restore.json");
     private static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
@@ -72,7 +73,7 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
             var placement = game.Placement;
             var size = game.Size;
             if (size.Width <= 0 || size.Height <= 0) throw new InvalidOperationException("请在窗口可见时开启");
-            var original = new Snapshot { Placement = placement, ClientWidth = size.Width, ClientHeight = size.Height };
+            var original = new Snapshot { MonitorDevice = game.MonitorDevice, Placement = placement, ClientWidth = size.Width, ClientHeight = size.Height };
             foreach (var key in DisplayKeys) original.Settings[key] = Read(key);
             if (original.Settings["ScreenMode"] > 2) throw new InvalidOperationException("未知的显示模式");
             targets = new();
@@ -119,8 +120,9 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
     public void Restore()
     {
         if (saved == null) { Recover(); return; }
-        if (stage is Stage.RestoreMode or Stage.RestorePlacement or Stage.Verify) return;
-        Begin(Stage.RestoreMode);
+        if (stage is Stage.PrepareMonitor or Stage.MoveMonitor or Stage.RestoreMode or Stage.RestorePlacement or Stage.Verify) return;
+        monitorRetries = 0;
+        Begin(Stage.PrepareMonitor);
     }
 
     // Let the client's queued display operations finish before restoring the normal window rectangle.
@@ -141,7 +143,21 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
                     stage = Stage.Active;
                     Notify?.Invoke("已启用节能画质和 1280×720 窗口");
                     break;
+                case Stage.PrepareMonitor:
+                    if (game.OnOriginalMonitor(s)) { Begin(Stage.RestoreMode); break; }
+                    if (Read("ScreenMode") != 0)
+                    {
+                        Write("ScreenMode", 0);
+                        game.ChangeMode(0, 1280, 720, 0);
+                    }
+                    Begin(Stage.MoveMonitor);
+                    break;
+                case Stage.MoveMonitor:
+                    if (!game.OnOriginalMonitor(s)) game.MoveToOriginalMonitor(s);
+                    Begin(Stage.RestoreMode);
+                    break;
                 case Stage.RestoreMode:
+                    if (!game.OnOriginalMonitor(s)) { BeginMonitorRetry(); break; }
                     QueueOriginalMode();
                     Begin(Stage.RestorePlacement);
                     break;
@@ -152,6 +168,7 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
                     Begin(Stage.Verify);
                     break;
                 case Stage.Verify:
+                    if (!game.OnOriginalMonitor(s)) { BeginMonitorRetry(); break; }
                     if (game.Size != (s.ClientWidth, s.ClientHeight)) { matchingFrames = 0; return; }
                     if (values["ScreenMode"] == 0 && !SamePlacement(game.Placement, s.Placement)) { matchingFrames = 0; return; }
                     if (values.Any(kv => Read(kv.Key) != kv.Value)) { matchingFrames = 0; RestoreValues(); return; }
@@ -170,6 +187,12 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
             else stage = Stage.Failed;
             Notify?.Invoke(e.Message + "；" + Status);
         }
+    }
+
+    private void BeginMonitorRetry()
+    {
+        if (++monitorRetries > 2) throw new InvalidOperationException("窗口未能返回原显示器");
+        Begin(Stage.PrepareMonitor);
     }
 
     private static bool SamePlacement(WindowPlacement a, WindowPlacement b) =>
@@ -199,7 +222,7 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
         try
         {
             // Unloading can stop frame callbacks before verification. Keep the journal for the next load.
-            if (saved != null)
+            if (saved != null && !game.Busy && game.OnOriginalMonitor(saved))
             {
                 QueueOriginalMode();
                 Begin(Stage.RestorePlacement);

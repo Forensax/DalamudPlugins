@@ -14,8 +14,10 @@ foreach (var mode in new uint[] { 0, 1, 2 })
     Check(profile.Active && game.Size == (1280, 720) && game.Values["GraphicsRezoScale"] == 50);
     profile.Enable();
     Check(firstJournal.SequenceEqual(File.ReadAllBytes(journal)));
+    game.MoveToSideScreen();
     profile.Restore();
     Finish(profile);
+    Check(game.MonitorDevice == "original");
     Check(game.Placement.Left == placement.Left && original.All(x => game.Values[x.Key] == x.Value));
     Check(!File.Exists(journal));
 
@@ -27,11 +29,17 @@ foreach (var mode in new uint[] { 0, 1, 2 })
     Check(original.All(x => game.Values[x.Key] == x.Value));
 
     // Restart recovery from the actual serialized record, with stale mode and graphics values.
-    File.WriteAllBytes(journal, firstJournal);
+    var legacy = System.Text.Json.Nodes.JsonNode.Parse(firstJournal)!.AsObject();
+    legacy.Remove("MonitorDevice");
+    File.WriteAllText(journal, legacy.ToJsonString());
+    game.MoveToSideScreen();
     game.Values["ScreenMode"] = 0;
     game.Values["SSAO_DX11"] = 0;
     game.ChangeMode(0, 1280, 720, 0);
     using var restarted = new PowerProfile(game, directory);
+    // The previous version already restored the mode on the wrong monitor and timed out.
+    game.Values["ScreenMode"] = mode;
+    game.ChangeMode(mode, 1406, 782, 165);
     restarted.Recover();
     game.Busy = true;
     restarted.Tick();
@@ -39,7 +47,7 @@ foreach (var mode in new uint[] { 0, 1, 2 })
     game.Busy = false;
     Finish(restarted);
     Check(original.All(x => game.Values[x.Key] == x.Value));
-    Check(!File.Exists(journal));
+    Check(!File.Exists(journal) && game.MonitorDevice == "original");
 
     profile.Enable();
     profile.Restore(); // cancel while the requested mode is still being applied
@@ -67,6 +75,15 @@ internal sealed class Display(uint originalMode) : IGameDisplay
         ["FullScreenWidth"] = 2560, ["FullScreenHeight"] = 1440, ["Refreshrate"] = 165,
         ["ScreenLeft"] = 42, ["ScreenTop"] = 17, ["SSAO_DX11"] = 6, ["GraphicsRezoScale"] = 90
     };
+    public string MonitorDevice { get; private set; } = "original";
+    public void MoveToSideScreen() => MonitorDevice = "secondary";
+    public bool OnOriginalMonitor(Snapshot snapshot) =>
+        MonitorDevice == (snapshot.MonitorDevice ?? (snapshot.Placement.Left == 42 ? "original" : "secondary"));
+    public void MoveToOriginalMonitor(Snapshot snapshot)
+    {
+        if (Values["ScreenMode"] != 0) throw new Exception("must move in windowed mode");
+        MonitorDevice = "original";
+    }
     public bool Busy { get; set; }
     public string? FailOnce { get; set; }
     public WindowPlacement Placement { get; set; } = new() { Length = 44, Show = 1, Left = 42, Top = 17 };
@@ -80,7 +97,7 @@ internal sealed class Display(uint originalMode) : IGameDisplay
     public uint Allowed(string key, uint value) => value;
     public void ChangeMode(uint mode, int width, int height, uint refresh)
     {
-        Size = mode == 2 ? (2560, 1440) : (width, height);
+        Size = mode == 2 ? (MonitorDevice == "original" ? (2560, 1440) : (1080, 1920)) : (width, height);
         if (mode == 0) Values["ScreenLeft"] = 0;
     }
 }
