@@ -16,7 +16,7 @@ public sealed class Configuration : IPluginConfiguration
 public sealed class Plugin : IDalamudPlugin
 {
     private const string Command = "/bgsaver";
-    private const string Usage = "/bgsaver 切换节能，on 开启，off 关闭，fps 1–30 设置帧率，status 查看状态。";
+    private const string Usage = "/bgsaver 切换节能，on 开启，off 关闭，fps 1–30 设置帧率，status 查看状态，trim 手动修剪一次工作集。";
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly ICommandManager commands;
     private readonly IFramework framework;
@@ -66,6 +66,9 @@ public sealed class Plugin : IDalamudPlugin
                 config.FramesPerSecond = fps;
                 pluginInterface.SavePluginConfig(config);
                 break;
+            case ["trim"]:
+                chat.Print("[后台节能] " + WorkingSet.TrimOnce());
+                return;
             case ["status"]:
                 break;
             default:
