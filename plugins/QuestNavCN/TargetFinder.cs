@@ -119,9 +119,14 @@ internal sealed class TargetFinder(IClientState client, IObjectTable objects, ID
             }
             if (nearest != null)
                 return nearest;
-            if (pending || remote)
+            if (remote)
             {
-                otherMap = remote;
+                otherMap = true;
+                continue;
+            }
+            if (pending)
+            {
+                otherMap = false;
                 return null;
             }
 
