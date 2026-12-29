@@ -1,0 +1,86 @@
+using BackgroundSaver;
+
+var directory = Path.Combine(AppContext.BaseDirectory, "run-" + Guid.NewGuid().ToString("N"));
+var journal = Path.Combine(directory, "display-restore.json");
+foreach (var mode in new uint[] { 0, 1, 2 })
+{
+    var game = new Display(mode);
+    var original = new Dictionary<string, uint>(game.Values);
+    var placement = game.Placement;
+    using var profile = new PowerProfile(game, directory);
+    profile.Enable();
+    var firstJournal = File.ReadAllBytes(journal);
+    profile.Tick();
+    Check(profile.Active && game.Size == (1280, 720) && game.Values["GraphicsRezoScale"] == 50);
+    profile.Enable();
+    Check(firstJournal.SequenceEqual(File.ReadAllBytes(journal)));
+    profile.Restore();
+    Finish(profile);
+    Check(game.Placement.Left == placement.Left && original.All(x => game.Values[x.Key] == x.Value));
+    Check(!File.Exists(journal));
+
+    // A write that fails midway must not replace the original snapshot.
+    game.FailOnce = "GraphicsRezoScale";
+    try { profile.Enable(); throw new Exception("expected simulated error"); }
+    catch (IOException) { }
+    Finish(profile);
+    Check(original.All(x => game.Values[x.Key] == x.Value));
+
+    // Restart recovery from the actual serialized record, with stale mode and graphics values.
+    File.WriteAllBytes(journal, firstJournal);
+    game.Values["ScreenMode"] = 0;
+    game.Values["SSAO_DX11"] = 0;
+    game.ChangeMode(0, 1280, 720, 0);
+    using var restarted = new PowerProfile(game, directory);
+    restarted.Recover();
+    game.Busy = true;
+    restarted.Tick();
+    Check(File.Exists(journal));
+    game.Busy = false;
+    Finish(restarted);
+    Check(original.All(x => game.Values[x.Key] == x.Value));
+    Check(!File.Exists(journal));
+
+    profile.Enable();
+    profile.Restore(); // cancel while the requested mode is still being applied
+    Finish(profile);
+}
+File.Delete(Path.Combine(directory, "display.lock"));
+Directory.Delete(directory);
+Console.WriteLine("Passed: three display modes, 720p, exact settings restore, repeat enable, partial failure, recovery and rapid off.");
+
+static void Finish(PowerProfile profile)
+{
+    for (var i = 0; i < 12; i++) profile.Tick();
+    Check(profile.Idle);
+}
+static void Check(bool result)
+{
+    if (!result) throw new Exception("Display round trip failed.");
+}
+
+internal sealed class Display(uint originalMode) : IGameDisplay
+{
+    public Dictionary<string, uint> Values = new()
+    {
+        ["ScreenMode"] = originalMode, ["ScreenWidth"] = 1406, ["ScreenHeight"] = 782,
+        ["FullScreenWidth"] = 2560, ["FullScreenHeight"] = 1440, ["Refreshrate"] = 165,
+        ["ScreenLeft"] = 42, ["ScreenTop"] = 17, ["SSAO_DX11"] = 6, ["GraphicsRezoScale"] = 90
+    };
+    public bool Busy { get; set; }
+    public string? FailOnce { get; set; }
+    public WindowPlacement Placement { get; set; } = new() { Length = 44, Show = 1, Left = 42, Top = 17 };
+    public (int Width, int Height) Size { get; private set; } = originalMode == 0 ? (1406, 782) : (2560, 1440);
+    public bool TryRead(string key, out uint value) => Values.TryGetValue(key, out value);
+    public void Write(string key, uint value)
+    {
+        if (key == FailOnce) { FailOnce = null; throw new IOException("simulated failure"); }
+        Values[key] = value;
+    }
+    public uint Allowed(string key, uint value) => value;
+    public void ChangeMode(uint mode, int width, int height, uint refresh)
+    {
+        Size = mode == 2 ? (2560, 1440) : (width, height);
+        if (mode == 0) Values["ScreenLeft"] = 0;
+    }
+}

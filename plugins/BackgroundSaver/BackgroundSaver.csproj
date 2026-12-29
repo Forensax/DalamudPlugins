@@ -1,10 +1,11 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>1.0.0.0</Version>
+    <Version>1.1.0.0</Version>
     <Author>Forensax</Author>
     <Name>后台节能</Name>
-    <Punchline>手动切换挂机限帧。</Punchline>
-    <Description>输入 /bgsaver 开启或关闭节能。默认 2 FPS，可设置 1–30 FPS。</Description>
+    <Punchline>手动切换低画质、720p 窗口与挂机限帧。</Punchline>
+    <Description>输入 /bgsaver 开启或关闭节能。开启时降低画质并切换至 1280×720 窗口，关闭时恢复原设置。默认 2 FPS，可设置 1–30 FPS。</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

@@ -22,16 +22,19 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IFramework framework;
     private readonly IChatGui chat;
     private readonly Configuration config;
-    private volatile bool enabled;
+    private readonly PowerProfile profile;
+    private bool initialRecovery = true;
     private long lastFrame;
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands,
-        IFramework framework, IChatGui chat)
+        IFramework framework, IChatGui chat, IGameConfig gameConfig)
     {
         this.pluginInterface = pluginInterface;
         this.commands = commands;
         this.framework = framework;
         this.chat = chat;
+        profile = new PowerProfile(new GameDisplay(gameConfig), pluginInterface.ConfigDirectory.FullName);
+        profile.Notify = message => chat.Print("[后台节能] " + message);
         config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         config.FramesPerSecond = Math.Clamp(config.FramesPerSecond, 1, 30);
         if (!commands.AddHandler(Command, new CommandInfo(HandleCommand) { HelpMessage = Usage }))
@@ -41,11 +44,17 @@ public sealed class Plugin : IDalamudPlugin
 
     private void HandleCommand(string command, string arguments)
     {
+        try { Execute(arguments); }
+        catch (Exception e) { chat.Print("[后台节能] " + e.Message); }
+    }
+
+    private void Execute(string arguments)
+    {
         var parts = arguments.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         switch (parts)
         {
             case []:
-                SetEnabled(!enabled);
+                SetEnabled(profile.Idle);
                 break;
             case ["on"]:
                 SetEnabled(true);
@@ -64,20 +73,26 @@ public sealed class Plugin : IDalamudPlugin
                 return;
         }
 
-        chat.Print($"[后台节能] 已{(enabled ? "开启" : "关闭")}，节能帧率 {config.FramesPerSecond} FPS。");
+        chat.Print($"[后台节能] {profile.Status}，节能帧率 {config.FramesPerSecond} FPS。");
     }
 
     private void SetEnabled(bool value)
     {
-        if (enabled == value)
-            return;
         lastFrame = 0;
-        enabled = value;
+        if (value) profile.Enable();
+        else profile.Restore();
     }
 
     private void LimitFrame(IFramework _)
     {
-        if (!enabled)
+        if (initialRecovery)
+        {
+            initialRecovery = false;
+            try { if (profile.Idle) profile.Recover(); }
+            catch (Exception e) { chat.Print("[后台节能] " + e.Message); }
+        }
+        profile.Tick();
+        if (!profile.Active)
             return;
 
         // 从上一帧放行时刻计时，游戏本身花掉的帧时间计入预算。
@@ -93,8 +108,10 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
-        enabled = false;
         framework.Update -= LimitFrame;
         commands.RemoveHandler(Command);
+        if (framework.IsInFrameworkUpdateThread) profile.Dispose();
+        else if (framework.IsFrameworkUnloading) profile.DeferToNextLoad();
+        else framework.RunOnFrameworkThread(profile.Dispose).GetAwaiter().GetResult();
     }
 }
