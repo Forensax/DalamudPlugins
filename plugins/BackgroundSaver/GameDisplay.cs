@@ -66,24 +66,88 @@ internal sealed unsafe class GameDisplay(IGameConfig config) : IGameDisplay
     {
         if (snapshot.MonitorDevice is { Length: > 0 } device)
         {
-            nint found = 0;
-            // Do not let exceptions unwind through a native enumeration callback.
-            EnumDisplayMonitors(0, 0, (handle, _, _, _) =>
-            {
-                var info = new MonitorInfo { Length = Marshal.SizeOf<MonitorInfo>() };
-                if (!GetMonitorInfo(handle, ref info) ||
-                    !string.Equals(info.Device, device, StringComparison.OrdinalIgnoreCase)) return true;
-                found = handle;
-                return false;
-            }, 0);
-            if (found != 0) return found;
-            throw new InvalidOperationException($"原显示器 {device} 未连接，请接回后输入 /bgsaver off");
+            var handle = FindMonitor(device);
+            if (handle == 0) throw new InvalidOperationException($"显示器 {device} 未连接，请选择其他恢复屏幕后重试");
+            return handle;
         }
 
         // Versions 1.1 and 1.2 saved only the original normal-position rectangle.
         var p = snapshot.Placement;
         var rect = new Rect { Left = p.Left, Top = p.Top, Right = p.Right, Bottom = p.Bottom };
         return MonitorFromRect(ref rect, 2);
+    }
+
+    internal const string Primary = "primary";
+
+    private static List<(nint Handle, MonitorInfo Info)> EnumerateMonitors()
+    {
+        var monitors = new List<(nint, MonitorInfo)>();
+        EnumDisplayMonitors(0, 0, (handle, _, _, _) =>
+        {
+            var info = new MonitorInfo { Length = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(handle, ref info)) monitors.Add((handle, info));
+            return true;
+        }, 0);
+        return monitors;
+    }
+
+    private static nint FindMonitor(string device) => EnumerateMonitors()
+        .Find(m => device == Primary ? (m.Info.Flags & 1) != 0 : string.Equals(m.Info.Device, device, StringComparison.OrdinalIgnoreCase)).Handle;
+
+    internal static (string Device, string Label)[] MonitorChoices() => EnumerateMonitors()
+        .Select(m => (m.Info.Device,
+            $"{m.Info.Device.Split('\\')[^1]}  {m.Info.Monitor.Right - m.Info.Monitor.Left}×{m.Info.Monitor.Bottom - m.Info.Monitor.Top}"
+            + ((m.Info.Flags & 1) != 0 ? "（主屏）" : "")))
+        .ToArray();
+
+    public Snapshot ForRestoreMonitor(Snapshot original, string preference)
+    {
+        if (string.IsNullOrEmpty(preference)) return original;
+        var handle = FindMonitor(preference);
+        if (handle == 0) throw new InvalidOperationException("所选恢复屏幕未连接");
+        if (TryMatchOriginal(original, handle)) return original;
+
+        var info = Info(handle);
+        var work = info.Work;
+        var p = original.Placement;
+        int oldWidth = p.Right - p.Left, oldHeight = p.Bottom - p.Top;
+        int width = Math.Min(oldWidth, work.Right - work.Left);
+        int height = Math.Min(oldHeight, work.Bottom - work.Top);
+        int x = work.Left + (work.Right - work.Left - width) / 2;
+        int y = work.Top + (work.Bottom - work.Top - height) / 2;
+        // WINDOWPLACEMENT uses workspace rather than screen coordinates for ordinary windows.
+        p.Left = x - (work.Left - info.Monitor.Left);
+        p.Top = y - (work.Top - info.Monitor.Top);
+        p.Right = p.Left + width;
+        p.Bottom = p.Top + height;
+        var values = new Dictionary<string, uint>(original.Settings)
+        {
+            ["ScreenLeft"] = unchecked((uint)x), ["ScreenTop"] = unchecked((uint)y)
+        };
+        var result = new Snapshot
+        {
+            MonitorDevice = info.Device, Placement = p, Settings = values,
+            ClientWidth = original.ClientWidth, ClientHeight = original.ClientHeight
+        };
+        if (values["ScreenMode"] == 2)
+        {
+            result.ClientWidth = info.Monitor.Right - info.Monitor.Left;
+            result.ClientHeight = info.Monitor.Bottom - info.Monitor.Top;
+        }
+        if (values["ScreenMode"] == 0 && p.Show == 1)
+        {
+            result.ClientWidth = Math.Max(1, original.ClientWidth - (oldWidth - width));
+            result.ClientHeight = Math.Max(1, original.ClientHeight - (oldHeight - height));
+            values["ScreenWidth"] = (uint)result.ClientWidth;
+            values["ScreenHeight"] = (uint)result.ClientHeight;
+        }
+        return result;
+    }
+
+    private static bool TryMatchOriginal(Snapshot original, nint target)
+    {
+        if (string.IsNullOrEmpty(original.MonitorDevice)) return OriginalMonitor(original) == target;
+        return string.Equals(original.MonitorDevice, Info(target).Device, StringComparison.OrdinalIgnoreCase);
     }
 
     public bool OnOriginalMonitor(Snapshot snapshot) => CurrentMonitor == OriginalMonitor(snapshot);

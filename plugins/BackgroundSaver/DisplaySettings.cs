@@ -24,6 +24,7 @@ internal interface IGameDisplay
     void Write(string key, uint value);
     uint Allowed(string key, uint value);
     bool Busy { get; }
+    Snapshot ForRestoreMonitor(Snapshot original, string preference);
     string MonitorDevice { get; }
     bool OnOriginalMonitor(Snapshot snapshot);
     void MoveToOriginalMonitor(Snapshot snapshot);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
@@ -10,13 +11,15 @@ namespace BackgroundSaver;
 public sealed class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
+    public string RestoreMonitor { get; set; } = "";
+    public bool ApplyMonitorOnStartup { get; set; } = true;
     public int FramesPerSecond { get; set; } = 2;
 }
 
 public sealed class Plugin : IDalamudPlugin
 {
     private const string Command = "/bgsaver";
-    private const string Usage = "/bgsaver 切换节能，on 开启，off 关闭，fps 1–30 设置帧率，status 查看状态，trim 手动修剪一次工作集。";
+    private const string Usage = "/bgsaver 切换节能，on 开启，off 关闭，fps 1–30 设置帧率，status 查看状态，trim 修剪工作集，config 打开设置。";
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly ICommandManager commands;
     private readonly IFramework framework;
@@ -25,6 +28,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PowerProfile profile;
     private bool initialRecovery = true;
     private long lastFrame;
+    private bool settingsOpen;
+    private (string Device, string Label)[] monitors = [];
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands,
         IFramework framework, IChatGui chat, IGameConfig gameConfig)
@@ -39,7 +44,10 @@ public sealed class Plugin : IDalamudPlugin
         config.FramesPerSecond = Math.Clamp(config.FramesPerSecond, 1, 30);
         if (!commands.AddHandler(Command, new CommandInfo(HandleCommand) { HelpMessage = Usage }))
             throw new InvalidOperationException("无法注册 /bgsaver。");
+        profile.RestoreMonitor = config.RestoreMonitor ?? "";
         framework.Update += LimitFrame;
+        pluginInterface.UiBuilder.Draw += DrawSettings;
+        pluginInterface.UiBuilder.OpenConfigUi += OpenSettings;
     }
 
     private void HandleCommand(string command, string arguments)
@@ -66,6 +74,9 @@ public sealed class Plugin : IDalamudPlugin
                 config.FramesPerSecond = fps;
                 pluginInterface.SavePluginConfig(config);
                 break;
+            case ["config"]:
+                OpenSettings();
+                return;
             case ["trim"]:
                 chat.Print("[后台节能] " + WorkingSet.TrimOnce());
                 return;
@@ -90,9 +101,18 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (initialRecovery)
         {
-            initialRecovery = false;
-            try { if (profile.Idle) profile.Recover(); }
-            catch (Exception e) { chat.Print("[后台节能] " + e.Message); }
+            try
+            {
+                if (profile.Idle && profile.DisplayBusy) return;
+                initialRecovery = false;
+                if (profile.Idle && !profile.Recover() && config.ApplyMonitorOnStartup)
+                    profile.ApplyPreferredMonitor();
+            }
+            catch (Exception e)
+            {
+                initialRecovery = false;
+                chat.Print("[后台节能] " + e.Message);
+            }
         }
         profile.Tick();
         if (!profile.Active)
@@ -109,8 +129,62 @@ public sealed class Plugin : IDalamudPlugin
         lastFrame = Stopwatch.GetTimestamp();
     }
 
+    private void OpenSettings()
+    {
+        monitors = GameDisplay.MonitorChoices();
+        settingsOpen = true;
+    }
+
+    private void DrawSettings()
+    {
+        if (!settingsOpen) return;
+        if (ImGui.Begin("后台节能设置###BackgroundSaverSettings", ref settingsOpen, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            var current = profile.RestoreMonitor;
+            var label = current switch
+            {
+                "" => "开启节能时所在的屏幕",
+                GameDisplay.Primary => "Windows 主屏",
+                _ => Array.Find(monitors, m => m.Device == current).Label ?? current
+            };
+            if (ImGui.BeginCombo("恢复屏幕", label))
+            {
+                DrawMonitorChoice("", "开启节能时所在的屏幕", current);
+                DrawMonitorChoice(GameDisplay.Primary, "Windows 主屏", current);
+                foreach (var (device, name) in GameDisplay.MonitorChoices())
+                    DrawMonitorChoice(device, name, current);
+                ImGui.EndCombo();
+            }
+            var startup = config.ApplyMonitorOnStartup;
+            if (ImGui.Checkbox("游戏启动后也移到所选屏幕", ref startup))
+            {
+                config.ApplyMonitorOnStartup = startup;
+                pluginInterface.SavePluginConfig(config);
+            }
+            ImGui.BeginDisabled(!profile.Idle || current.Length == 0);
+            if (ImGui.Button("移到恢复屏幕"))
+                _ = framework.RunOnFrameworkThread(() =>
+                {
+                    try { profile.ApplyPreferredMonitor(); }
+                    catch (Exception e) { chat.Print("[后台节能] " + e.Message); }
+                });
+            ImGui.EndDisabled();
+        }
+        ImGui.End();
+    }
+
+    private void DrawMonitorChoice(string device, string label, string current)
+    {
+        if (!ImGui.Selectable(label, current == device)) return;
+        config.RestoreMonitor = device;
+        profile.RestoreMonitor = device;
+        pluginInterface.SavePluginConfig(config);
+    }
+
     public void Dispose()
     {
+        pluginInterface.UiBuilder.OpenConfigUi -= OpenSettings;
+        pluginInterface.UiBuilder.Draw -= DrawSettings;
         framework.Update -= LimitFrame;
         commands.RemoveHandler(Command);
         if (framework.IsInFrameworkUpdateThread) profile.Dispose();

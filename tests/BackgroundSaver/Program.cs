@@ -58,6 +58,20 @@ foreach (var mode in new uint[] { 0, 1, 2 })
     Check(game.Values["IsSndMaster"] == 0 && game.Values["SoundMaster"] == 37);
     Finish(profile);
 }
+// With an explicit portrait destination, verify its dimensions instead of the source's.
+var borderless = new Display(2);
+using (var profile = new PowerProfile(borderless, directory) { RestoreMonitor = "secondary" })
+{
+    profile.Enable();
+    profile.Tick();
+    profile.Disable();
+    Finish(profile);
+    Check(borderless.MonitorDevice == "secondary" && borderless.Size == (1080, 1920));
+    profile.RestoreMonitor = "original";
+    profile.ApplyPreferredMonitor();
+    Finish(profile);
+    Check(borderless.MonitorDevice == "original" && borderless.Size == (2560, 1440));
+}
 File.Delete(Path.Combine(directory, "display.lock"));
 Directory.Delete(directory);
 Console.WriteLine("Passed: three display modes, 720p, exact settings restore, repeat enable, partial failure, recovery and rapid off.");
@@ -84,10 +98,17 @@ internal sealed class Display(uint originalMode) : IGameDisplay
     public void MoveToSideScreen() => MonitorDevice = "secondary";
     public bool OnOriginalMonitor(Snapshot snapshot) =>
         MonitorDevice == (snapshot.MonitorDevice ?? (snapshot.Placement.Left == 42 ? "original" : "secondary"));
+    public Snapshot ForRestoreMonitor(Snapshot original, string preference) =>
+        string.IsNullOrEmpty(preference) || preference == original.MonitorDevice ? original : new Snapshot
+        {
+            Settings = new(original.Settings), Placement = original.Placement, MonitorDevice = preference,
+            ClientWidth = preference == "secondary" ? 1080 : 2560,
+            ClientHeight = preference == "secondary" ? 1920 : 1440
+        };
     public void MoveToOriginalMonitor(Snapshot snapshot)
     {
         if (Values["ScreenMode"] != 0) throw new Exception("must move in windowed mode");
-        MonitorDevice = "original";
+        MonitorDevice = snapshot.MonitorDevice ?? "original";
     }
     public bool Busy { get; set; }
     public string? FailOnce { get; set; }

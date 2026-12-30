@@ -8,6 +8,8 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
     private enum Stage { Idle, Applying, Active, PrepareMonitor, MoveMonitor, RestoreMode, RestorePlacement, Verify, Failed }
     private Stage stage;
     private Snapshot? saved;
+    private Snapshot? destination;
+    public string RestoreMonitor { get; set; } = "";
     private FileStream? lease;
     private long deadline;
     private int matchingFrames;
@@ -43,9 +45,11 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
             FileAccess.ReadWrite, FileShare.None);
     }
 
-    public void Recover()
+    public bool DisplayBusy => game.Busy;
+
+    public bool Recover()
     {
-        if (!File.Exists(journal)) return;
+        if (!File.Exists(journal)) return false;
         Lock();
         var recovered = JsonSerializer.Deserialize<Snapshot>(File.ReadAllBytes(journal), Json)
             ?? throw new InvalidDataException("恢复记录为空");
@@ -53,6 +57,7 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
             || recovered.ClientWidth <= 0 || recovered.ClientHeight <= 0 || recovered.Placement.Length == 0) throw new InvalidDataException("恢复记录不完整");
         saved = recovered;
         Restore();
+        return true;
     }
 
     private uint Read(string key) => game.TryRead(key, out var value) ? value
@@ -60,6 +65,36 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
     private void Write(string key, uint value)
     {
         if (Read(key) != value) game.Write(key, value);
+    }
+
+    private Snapshot Capture()
+    {
+        var size = game.Size;
+        if (size.Width <= 0 || size.Height <= 0) throw new InvalidOperationException("请在窗口可见时操作");
+        var original = new Snapshot
+        {
+            MonitorDevice = game.MonitorDevice, Placement = game.Placement,
+            ClientWidth = size.Width, ClientHeight = size.Height
+        };
+        foreach (var key in DisplayKeys) original.Settings[key] = Read(key);
+        if (original.Settings["ScreenMode"] > 2) throw new InvalidOperationException("未知的显示模式");
+        return original;
+    }
+
+    public void ApplyPreferredMonitor()
+    {
+        if (!Idle || string.IsNullOrEmpty(RestoreMonitor)) return;
+        Lock();
+        try
+        {
+            if (Recover()) return;
+            var original = Capture();
+            if (game.OnOriginalMonitor(game.ForRestoreMonitor(original, RestoreMonitor))) return;
+            SaveJournal(original, false);
+            saved = original;
+            Restore();
+        }
+        finally { if (saved == null) Release(); }
     }
 
     public void Enable()
@@ -71,12 +106,7 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
         {
             if (File.Exists(journal)) { Recover(); return; }
             if (game.Busy) throw new InvalidOperationException("请等待当前显示模式切换完成");
-            var placement = game.Placement;
-            var size = game.Size;
-            if (size.Width <= 0 || size.Height <= 0) throw new InvalidOperationException("请在窗口可见时开启");
-            var original = new Snapshot { MonitorDevice = game.MonitorDevice, Placement = placement, ClientWidth = size.Width, ClientHeight = size.Height };
-            foreach (var key in DisplayKeys) original.Settings[key] = Read(key);
-            if (original.Settings["ScreenMode"] > 2) throw new InvalidOperationException("未知的显示模式");
+            var original = Capture();
             targets = new();
             void Target(string key, uint value)
             {
@@ -92,7 +122,7 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
             SaveJournal(original, false);
             saved = original;
             foreach (var (key, value) in targets) Write(key, value);
-            var normal = placement;
+            var normal = original.Placement;
             if (normal.Show != 1) { normal.Show = 1; normal.Flags = 0; game.Placement = normal; }
             Write("ScreenWidth", 1280);
             Write("ScreenHeight", 720);
@@ -143,6 +173,7 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
     {
         if (saved == null) { Recover(); return; }
         if (stage is Stage.PrepareMonitor or Stage.MoveMonitor or Stage.RestoreMode or Stage.RestorePlacement or Stage.Verify) return;
+        destination = null;
         monitorRetries = 0;
         Begin(Stage.PrepareMonitor);
     }
@@ -155,7 +186,8 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
         {
             if (Environment.TickCount64 > deadline) throw new TimeoutException("游戏未确认显示设置");
             if (game.Busy) return;
-            var s = saved!;
+            var s = stage == Stage.Applying ? saved!
+                : destination ??= game.ForRestoreMonitor(saved!, RestoreMonitor);
             var values = s.Settings;
             switch (stage)
             {
@@ -180,20 +212,21 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
                     break;
                 case Stage.RestoreMode:
                     if (!game.OnOriginalMonitor(s)) { BeginMonitorRetry(); break; }
-                    QueueOriginalMode();
+                    QueueOriginalMode(s);
                     Begin(Stage.RestorePlacement);
                     break;
                 case Stage.RestorePlacement:
                     if (values["ScreenMode"] == 0) game.Placement = s.Placement;
                     // Mode switches can overwrite saved dimensions for inactive display modes.
-                    RestoreValues();
+                    RestoreValues(s);
                     Begin(Stage.Verify);
                     break;
                 case Stage.Verify:
                     if (!game.OnOriginalMonitor(s)) { BeginMonitorRetry(); break; }
-                    if (game.Size != (s.ClientWidth, s.ClientHeight)) { matchingFrames = 0; return; }
+                    var movedMaximized = !ReferenceEquals(s, saved) && values["ScreenMode"] == 0 && s.Placement.Show == 3;
+                    if (!movedMaximized && game.Size != (s.ClientWidth, s.ClientHeight)) { matchingFrames = 0; return; }
                     if (values["ScreenMode"] == 0 && !SamePlacement(game.Placement, s.Placement)) { matchingFrames = 0; return; }
-                    if (values.Any(kv => Read(kv.Key) != kv.Value)) { matchingFrames = 0; RestoreValues(); return; }
+                    if (values.Any(kv => Read(kv.Key) != kv.Value)) { matchingFrames = 0; RestoreValues(s); return; }
                     if (++matchingFrames < 3) return;
                     File.Delete(journal);
                     saved = null;
@@ -220,20 +253,20 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
     private static bool SamePlacement(WindowPlacement a, WindowPlacement b) =>
         a.Show == b.Show && a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
 
-    private void RestoreValues()
+    private void RestoreValues(Snapshot snapshot)
     {
-        foreach (var (key, value) in saved!.Settings.Where(kv => !DisplayKeys.Contains(kv.Key))) Write(key, value);
-        foreach (var key in DisplayKeys) Write(key, saved.Settings[key]);
+        foreach (var (key, value) in snapshot.Settings.Where(kv => !DisplayKeys.Contains(kv.Key))) Write(key, value);
+        foreach (var key in DisplayKeys) Write(key, snapshot.Settings[key]);
     }
 
-    private void QueueOriginalMode()
+    private void QueueOriginalMode(Snapshot snapshot)
     {
-        RestoreValues();
-        var values = saved!.Settings;
+        RestoreValues(snapshot);
+        var values = snapshot.Settings;
         var mode = values["ScreenMode"];
         int width = (int)values[mode == 1 ? "FullScreenWidth" : "ScreenWidth"];
         int height = (int)values[mode == 1 ? "FullScreenHeight" : "ScreenHeight"];
-        game.ChangeMode(mode, width > 0 ? width : saved.ClientWidth, height > 0 ? height : saved.ClientHeight, values["Refreshrate"]);
+        game.ChangeMode(mode, width > 0 ? width : snapshot.ClientWidth, height > 0 ? height : snapshot.ClientHeight, values["Refreshrate"]);
     }
 
     public void DeferToNextLoad() => Release();
@@ -246,7 +279,7 @@ internal sealed class PowerProfile(IGameDisplay game, string directory) : IDispo
             // Unloading can stop frame callbacks before verification. Keep the journal for the next load.
             if (saved != null && !game.Busy && game.OnOriginalMonitor(saved))
             {
-                QueueOriginalMode();
+                QueueOriginalMode(saved);
                 Begin(Stage.RestorePlacement);
                 if (!game.Busy && stage == Stage.RestorePlacement) Tick();
                 if (!game.Busy && stage == Stage.Verify) Tick();
