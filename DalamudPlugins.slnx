@@ -15,5 +15,8 @@
     <Project Path="plugins/AutoBeggar/AutoBeggar.csproj">
       <Platform Project="x64" />
     </Project>
+    <Project Path="plugins/WalkParade/WalkParade.csproj">
+      <Platform Project="x64" />
+    </Project>
   </Folder>
 </Solution>

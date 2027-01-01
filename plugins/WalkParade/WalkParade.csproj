@@ -1,0 +1,13 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>1.0.0.0</Version>
+    <IconUrl>https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/WalkParade/icon.png</IconUrl>
+    <Author>Forensax</Author>
+    <Name>暴走团</Name>
+    <Punchline>自动切换行走模式，绕大水晶、目标或自定义圆心平滑走圈。</Punchline>
+    <Description>输入 /bzt 打开主界面。自动识别当前区域最近的大水晶（以太之晶），强制保持行走模式（非跑步）平滑绕圈，支持顺/逆时针、半径调节、指定水晶/当前目标/自定义坐标圆心、圈数统计、地面圆环预览、手动按键让出控制及过图自动停止。</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

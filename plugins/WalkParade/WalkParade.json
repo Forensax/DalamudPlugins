@@ -1,0 +1,18 @@
+{
+  "Author": "Forensax",
+  "Name": "暴走团",
+  "InternalName": "WalkParade",
+  "AssemblyVersion": "1.0.0.0",
+  "Punchline": "自动切换行走模式，绕大水晶、目标或自定义圆心平滑走圈。",
+  "Description": "输入 /bzt 打开主界面。自动识别当前区域最近的大水晶（以太之晶），强制保持行走模式（非跑步）平滑绕圈，支持顺/逆时针、半径调节、指定水晶/当前目标/自定义坐标圆心、圈数统计、地面圆环预览、手动按键让出控制及过图自动停止。",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "RepoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/WalkParade",
+  "IconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/WalkParade/icon.png",
+  "Tags": [
+    "行走",
+    "水晶",
+    "自动",
+    "娱乐"
+  ]
+}

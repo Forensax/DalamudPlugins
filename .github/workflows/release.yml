@@ -8,6 +8,7 @@ on:
       - "npc-navigator/v*"
       - "background-saver/v*"
       - "auto-beggar/v*"
+      - "walk-parade/v*"
   workflow_dispatch:
     inputs:
       plugin:
@@ -20,6 +21,7 @@ on:
           - npc-navigator
           - background-saver
           - auto-beggar
+          - walk-parade
       version:
         description: "版本号（例如 1.1.1.0，不含 v 前缀）"
         required: true

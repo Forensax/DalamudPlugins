@@ -49,5 +49,14 @@
     "zipName": "AutoBeggar.zip",
     "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/AutoBeggar",
     "iconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/AutoBeggar/icon.png"
+  },
+  {
+    "slug": "walk-parade",
+    "dir": "plugins/WalkParade",
+    "csproj": "plugins/WalkParade/WalkParade.csproj",
+    "internalName": "WalkParade",
+    "zipName": "WalkParade.zip",
+    "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/WalkParade",
+    "iconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/WalkParade/icon.png"
   }
 ]

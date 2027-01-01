@@ -16,6 +16,7 @@
 | `NpcNavigator` 主色 | `#10B981` | 7.2:1 | Hyperlocal Location Green |
 | `BackgroundSaver` 主色 | `#A78BFA` | 6.6:1 | 节能紫 |
 | `AutoBeggar` 主色 | `#FBBF24` | 11.3:1 | 金币黄 |
+| `WalkParade` 主色 | `#FB7185` | 7.2:1 | 玫红 |
 
 ## 图标语义
 
@@ -24,3 +25,4 @@
 - `npc-navigator.svg`：实心定位水滴图钉 + 简洁人物半身剪影 + 底部定位基准弧
 - `background-saver.svg`：紫色显示器与节能叶片，白色支架和叶脉
 - `auto-beggar.svg`：金色落币（菱形镂空）与白色讨钱碗，金色碗沿
+- `walk-parade.svg`：玫红顺时针行进圆环箭头与中心白色菱形水晶

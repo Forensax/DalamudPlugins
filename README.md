@@ -19,6 +19,7 @@ https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/pluginmaster.json
 | NPC 导航 (`NpcNavigator`) | `plugins/NpcNavigator` | `0.1.13.0` | `npc-navigator/v*` | 依赖 Navex，查看并搜索当前地图 NPC 与互动点并自动寻路 |
 | 后台节能 (`BackgroundSaver`) | `plugins/BackgroundSaver` | `1.4.0.0` | `background-saver/v*` | 手动切换低画质、720p 窗口与挂机限帧 |
 | 自动乞讨 (`AutoBeggar`) | `plugins/AutoBeggar` | `1.1.2.0` | `auto-beggar/v*` | 循环下跪认错、定时或手动发乞讨消息、自动接收交易并致谢 |
+| 暴走团 (`WalkParade`) | `plugins/WalkParade` | `1.0.0.0` | `walk-parade/v*` | 自动切换行走模式，绕大水晶、目标或自定义圆心平滑走圈 |
 
 ## 目录结构
 

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect x="20" y="20" width="472" height="472" rx="108" fill="#0F172A" stroke="#334155" stroke-width="10"/>
+  <!-- Outer clockwise walking orbit ring (305° arc ending at top) -->
+  <path d="M374 173 A144 144 0 1 1 256 112" fill="none" stroke="#FB7185" stroke-width="24" stroke-linecap="round"/>
+  <!-- Crisp clockwise arrowhead pointing right at 12 o'clock -->
+  <path d="M222 80 L256 112 L222 144" fill="none" stroke="#FB7185" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Center crystal -->
+  <path d="M256 176 L312 256 L256 336 L200 256 Z" fill="#F8FAFC"/>
+  <path d="M256 212 L284 256 L256 300 L228 256 Z" fill="#0F172A"/>
+  <!-- Trailing walker marker in the orbit gap -->
+  <circle cx="328" cy="131" r="16" fill="#F8FAFC"/>
+</svg>
