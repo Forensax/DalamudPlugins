@@ -100,7 +100,10 @@ internal sealed class MainWindow(Plugin plugin)
 
         if (ImGui.Checkbox("情感动作", ref enableEmote)) { cfg.EnableEmote = enableEmote; dirty = true; }
         ImGui.SameLine();
+        var msgManual = cfg.BegSendMode == MessageSendMode.Manual;
+        ImGui.BeginDisabled(msgManual);
         if (ImGui.Checkbox("乞讨消息", ref enableMsg)) { cfg.EnableBegMessage = enableMsg; dirty = true; }
+        ImGui.EndDisabled();
         ImGui.SameLine();
         if (ImGui.Checkbox("自动交易", ref enableTrade)) { cfg.EnableAutoTrade = enableTrade; dirty = true; }
         ImGui.SameLine();
@@ -135,7 +138,8 @@ internal sealed class MainWindow(Plugin plugin)
         if (ImGui.Button("测试动作", new Vector2(88, 26)))
             plugin.TriggerEmoteOnce();
         ImGui.SameLine();
-        if (ImGui.Button("测试消息", new Vector2(88, 26)))
+        var msgBtnLabel = cfg.BegSendMode == MessageSendMode.Manual ? "发送消息" : "测试消息";
+        if (ImGui.Button(msgBtnLabel, new Vector2(88, 26)))
             plugin.TriggerBegMessageOnce();
         ImGui.SameLine();
         if (ImGui.Button("重置统计", new Vector2(88, 26)))
@@ -150,27 +154,30 @@ internal sealed class MainWindow(Plugin plugin)
         ImGui.TextUnformatted("乞讨消息");
         ImGui.Spacing();
 
-        ImGui.SetNextItemWidth(160);
+        var modeIndex = (int)cfg.BegSendMode;
+        ImGui.SetNextItemWidth(120);
+        if (ImGui.Combo("模式##BegSendMode", ref modeIndex, "自动定时\0手动点击\0"))
+        {
+            cfg.BegSendMode = (MessageSendMode)modeIndex;
+            plugin.OnBegSendModeChanged();
+            dirty = true;
+        }
+
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(150);
         if (DrawChannelCombo("##BegChannel", cfg.BegChannel, ChatSender.BegChannels, out var newBegChannel))
         {
             cfg.BegChannel = newBegChannel;
             dirty = true;
         }
 
-        ImGui.SameLine();
+        var isManual = cfg.BegSendMode == MessageSendMode.Manual;
+        ImGui.BeginDisabled(isManual);
         ImGui.SetNextItemWidth(110);
         var begInterval = cfg.BegIntervalSeconds;
         if (ImGui.InputInt("间隔(秒)##BegInterval", ref begInterval, 5, 15))
         {
             cfg.BegIntervalSeconds = Math.Clamp(begInterval, 10, 3600);
-            dirty = true;
-        }
-
-        var orderIndex = (int)cfg.BegOrder;
-        ImGui.SetNextItemWidth(120);
-        if (ImGui.Combo("顺序##BegOrder", ref orderIndex, "顺序轮询\0随机抽取\0"))
-        {
-            cfg.BegOrder = (MessageOrder)orderIndex;
             dirty = true;
         }
 
@@ -181,6 +188,19 @@ internal sealed class MainWindow(Plugin plugin)
             cfg.SendMessageOnStart = sendOnStart;
             dirty = true;
         }
+        ImGui.EndDisabled();
+
+        var orderIndex = (int)cfg.BegOrder;
+        ImGui.SetNextItemWidth(120);
+        if (ImGui.Combo("顺序##BegOrder", ref orderIndex, "顺序轮询\0随机抽取\0"))
+        {
+            cfg.BegOrder = (MessageOrder)orderIndex;
+            dirty = true;
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("发送消息", new Vector2(88, 26)))
+            plugin.TriggerBegMessageOnce();
 
         var msgText = cfg.BegMessagesText;
         if (ImGui.InputTextMultiline("##BegMessages", ref msgText, 4096, new Vector2(-1, 96)))

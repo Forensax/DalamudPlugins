@@ -8,7 +8,7 @@ namespace AutoBeggar;
 public sealed class Plugin : IDalamudPlugin
 {
     private const string Command = "/beggar";
-    private const string Usage = "/beggar 打开界面，start 开启，stop 停止，toggle 切换，config 设置，status 状态。";
+    private const string Usage = "/beggar 打开界面，start 开启，stop 停止，toggle 切换，send 发送一条消息，config 设置，status 状态。";
 
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly ICommandManager commands;
@@ -54,6 +54,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         get
         {
+            if (Config.BegSendMode == MessageSendMode.Manual) return "手动发送";
             if (!IsRunning || !Config.EnableBegMessage) return "未启用";
             if (IsPaused) return "已暂停";
             var remain = Math.Max(0, nextMessageAtMs - NowMs);
@@ -116,6 +117,12 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.SavePluginConfig(Config);
     }
 
+    public void OnBegSendModeChanged()
+    {
+        if (Config.BegSendMode == MessageSendMode.Auto)
+            nextMessageAtMs = NowMs + Config.BegIntervalSeconds * 1000L;
+    }
+
     public void SetRunning(bool running)
     {
         if (IsRunning == running)
@@ -126,7 +133,7 @@ public sealed class Plugin : IDalamudPlugin
         if (running)
         {
             nextEmoteAtMs = now;
-            nextMessageAtMs = Config.SendMessageOnStart
+            nextMessageAtMs = Config.BegSendMode == MessageSendMode.Auto && Config.SendMessageOnStart
                 ? now
                 : now + Config.BegIntervalSeconds * 1000L;
             RunStatusText = "运行中";
@@ -205,6 +212,9 @@ public sealed class Plugin : IDalamudPlugin
                 SetRunning(!IsRunning);
                 chatGui.Print($"[自动乞讨] {(IsRunning ? "已开启" : "已停止")}。");
                 break;
+            case "send" or "msg":
+                TriggerBegMessageOnce();
+                break;
             case "config":
                 mainWindow.Open(true);
                 break;
@@ -265,7 +275,7 @@ public sealed class Plugin : IDalamudPlugin
                 LastActionText = $"动作: {sent}";
         }
 
-        if (Config.EnableBegMessage && now >= nextMessageAtMs)
+        if (Config.EnableBegMessage && Config.BegSendMode == MessageSendMode.Auto && now >= nextMessageAtMs)
         {
             nextMessageAtMs = now + Config.BegIntervalSeconds * 1000L;
             var messages = Config.GetBegMessages();

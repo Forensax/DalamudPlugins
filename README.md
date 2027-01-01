@@ -18,7 +18,7 @@ https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/pluginmaster.json
 | 任务导航 (`QuestNavCN`) | `plugins/QuestNavCN` | `0.3.4.0` | `quest-nav/v*` | 依赖 Navex，一键前往当前地图任务目标、搜索范围或旗标 |
 | NPC 导航 (`NpcNavigator`) | `plugins/NpcNavigator` | `0.1.13.0` | `npc-navigator/v*` | 依赖 Navex，查看并搜索当前地图 NPC 与互动点并自动寻路 |
 | 后台节能 (`BackgroundSaver`) | `plugins/BackgroundSaver` | `1.4.0.0` | `background-saver/v*` | 手动切换低画质、720p 窗口与挂机限帧 |
-| 自动乞讨 (`AutoBeggar`) | `plugins/AutoBeggar` | `1.0.0.0` | `auto-beggar/v*` | 循环下跪认错、定时发乞讨消息、自动接收交易并致谢 |
+| 自动乞讨 (`AutoBeggar`) | `plugins/AutoBeggar` | `1.1.0.0` | `auto-beggar/v*` | 循环下跪认错、定时或手动发乞讨消息、自动接收交易并致谢 |
 
 ## 目录结构
 

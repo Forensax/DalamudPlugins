@@ -8,6 +8,12 @@ public enum MessageOrder
     Random = 1,
 }
 
+public enum MessageSendMode
+{
+    Auto = 0,
+    Manual = 1,
+}
+
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
@@ -25,6 +31,7 @@ public sealed class Configuration : IPluginConfiguration
     public int EmoteIntervalSeconds { get; set; } = 10;
 
     // 乞讨消息设置
+    public MessageSendMode BegSendMode { get; set; } = MessageSendMode.Auto;
     public string BegChannel { get; set; } = "/s";
     public int BegIntervalSeconds { get; set; } = 60;
     public MessageOrder BegOrder { get; set; } = MessageOrder.Sequential;
@@ -52,6 +59,8 @@ public sealed class Configuration : IPluginConfiguration
         EmoteCommand = string.IsNullOrWhiteSpace(EmoteCommand) ? "/grovel" : EmoteCommand.Trim();
         EmoteIntervalSeconds = Math.Clamp(EmoteIntervalSeconds, 3, 300);
 
+        if (!Enum.IsDefined(BegSendMode))
+            BegSendMode = MessageSendMode.Auto;
         BegChannel = ChatSender.NormalizeChannel(BegChannel, ChatSender.BegChannels, "/s");
         BegIntervalSeconds = Math.Clamp(BegIntervalSeconds, 10, 3600);
         if (!Enum.IsDefined(BegOrder))
