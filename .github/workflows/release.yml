@@ -7,6 +7,7 @@ on:
       - "quest-nav/v*"
       - "npc-navigator/v*"
       - "background-saver/v*"
+      - "auto-beggar/v*"
   workflow_dispatch:
     inputs:
       plugin:
@@ -18,6 +19,7 @@ on:
           - quest-nav
           - npc-navigator
           - background-saver
+          - auto-beggar
       version:
         description: "版本号（例如 1.1.1.0，不含 v 前缀）"
         required: true

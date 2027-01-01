@@ -40,5 +40,14 @@
     "zipName": "BackgroundSaver.zip",
     "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/BackgroundSaver",
     "iconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/BackgroundSaver/icon.png"
+  },
+  {
+    "slug": "auto-beggar",
+    "dir": "plugins/AutoBeggar",
+    "csproj": "plugins/AutoBeggar/AutoBeggar.csproj",
+    "internalName": "AutoBeggar",
+    "zipName": "AutoBeggar.zip",
+    "repoUrl": "https://github.com/Forensax/DalamudPlugins/tree/main/plugins/AutoBeggar",
+    "iconUrl": "https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/AutoBeggar/icon.png"
   }
 ]

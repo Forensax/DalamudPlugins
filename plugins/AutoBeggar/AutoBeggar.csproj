@@ -1,0 +1,13 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>1.0.0.0</Version>
+    <IconUrl>https://raw.githubusercontent.com/Forensax/DalamudPlugins/main/plugins/AutoBeggar/icon.png</IconUrl>
+    <Author>Forensax</Author>
+    <Name>自动乞讨</Name>
+    <Punchline>循环下跪认错、定时发送乞讨消息、自动接收交易并致谢。</Punchline>
+    <Description>输入 /beggar 打开主界面。支持自动循环播放下跪认错情感动作（可选仅播放动作）、按频道与间隔自动发送自定义乞讨消息、安全自动接收交易（默认仅接收赠礼且确认对方已放入内容并锁定）、交易完成后自动发送致谢消息（支持 {name} 和 {gil} 占位符）。</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>
