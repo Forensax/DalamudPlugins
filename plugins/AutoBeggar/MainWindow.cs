@@ -78,9 +78,13 @@ internal sealed class MainWindow(Plugin plugin)
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, running ? StopBgHover : StartBgHover);
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, running ? StopBg : StartBg);
         ImGui.PushStyleColor(ImGuiCol.Text, TextWhite);
-        if (ImGui.Button(running ? "停止乞讨" : "开始乞讨", new Vector2(110, 28)))
+        if (ImGui.Button(running ? "停止乞讨" : "开始乞讨", new Vector2(104, 26)))
             plugin.SetRunning(!running);
         ImGui.PopStyleColor(4);
+
+        ImGui.SameLine();
+        if (ImGui.Button("发送消息", new Vector2(88, 26)))
+            plugin.TriggerBegMessageOnce();
 
         ImGui.SameLine();
         var statusColor = running ? (plugin.IsPaused ? WarnColor : OkColor) : MutedColor;
@@ -137,10 +141,6 @@ internal sealed class MainWindow(Plugin plugin)
 
         if (ImGui.Button("测试动作", new Vector2(88, 26)))
             plugin.TriggerEmoteOnce();
-        ImGui.SameLine();
-        var msgBtnLabel = cfg.BegSendMode == MessageSendMode.Manual ? "发送消息" : "测试消息";
-        if (ImGui.Button(msgBtnLabel, new Vector2(88, 26)))
-            plugin.TriggerBegMessageOnce();
         ImGui.SameLine();
         if (ImGui.Button("重置统计", new Vector2(88, 26)))
             plugin.ResetStats();
