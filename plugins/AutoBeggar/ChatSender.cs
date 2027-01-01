@@ -66,7 +66,7 @@ internal static unsafe class ChatSender
         return SendRaw(sentText);
     }
 
-    public static bool SendThankMessage(string channel, string partnerName, string message, out string sentText)
+    public static bool SendThankMessage(string channel, string whisperTarget, string message, out string sentText)
     {
         sentText = string.Empty;
         var clean = SanitizeMessage(message);
@@ -76,14 +76,13 @@ internal static unsafe class ChatSender
         var prefix = NormalizeChannel(channel, ThankChannels, "/s");
         if (prefix == "/t")
         {
-            var target = SanitizeMessage(partnerName);
-            if (target.Length > 0)
+            var target = SanitizeMessage(whisperTarget);
+            if (target.Contains('@'))
             {
-                var formattedTarget = target.Contains(' ') ? $"\"{target}\"" : target;
-                sentText = $"/t {formattedTarget} {clean}";
+                sentText = $"/t {target} {clean}";
                 return SendRaw(sentText);
             }
-            // 无对方角色名时回退到说话频道
+            // 未获取到服务器名时回退到说话频道，避免游戏提示缺少 @World 名
             prefix = "/s";
         }
 

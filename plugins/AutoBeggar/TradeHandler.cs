@@ -1,4 +1,5 @@
 using Dalamud.Game.Chat;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.Text;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -31,6 +32,7 @@ internal sealed unsafe class TradeHandler : IDisposable
     private sealed class TradeSession
     {
         public string PartnerName { get; set; } = string.Empty;
+        public string PartnerHomeWorld { get; set; } = string.Empty;
         public long PreGil { get; set; }
         public long RemoteLockedAtMs { get; set; }
         public bool BothLocked { get; set; }
@@ -43,6 +45,7 @@ internal sealed unsafe class TradeHandler : IDisposable
 
     private readonly IGameGui gameGui;
     private readonly IChatGui chatGui;
+    private readonly IObjectTable objectTable;
     private readonly IPluginLog log;
     private readonly string[] completePromptPatterns;
 
@@ -62,12 +65,13 @@ internal sealed unsafe class TradeHandler : IDisposable
     public string LastPartnerName { get; private set; } = string.Empty;
     public long LastGilReceived { get; private set; }
 
-    public Action<string, long>? OnTradeCompleted { get; set; }
+    public Action<string, string, long>? OnTradeCompleted { get; set; }
 
-    public TradeHandler(IGameGui gameGui, IChatGui chatGui, IDataManager dataManager, IPluginLog log)
+    public TradeHandler(IGameGui gameGui, IChatGui chatGui, IObjectTable objectTable, IDataManager dataManager, IPluginLog log)
     {
         this.gameGui = gameGui;
         this.chatGui = chatGui;
+        this.objectTable = objectTable;
         this.log = log;
         completePromptPatterns = BuildCompletePromptPatterns(dataManager);
         chatGui.ChatMessage += OnChatMessage;
@@ -130,16 +134,22 @@ internal sealed unsafe class TradeHandler : IDisposable
             IsTrading = true;
             if (session == null)
             {
+                var (partnerName, partnerWorld) = ReadPartnerIdentity(im);
                 session = new TradeSession
                 {
                     PreGil = im->GetGil(),
-                    PartnerName = ReadPartnerName(im),
+                    PartnerName = partnerName,
+                    PartnerHomeWorld = partnerWorld,
                 };
                 ResetActionBudget();
             }
-            else if (session.PartnerName.Length == 0)
+            else if (session.PartnerName.Length == 0 || session.PartnerHomeWorld.Length == 0)
             {
-                session.PartnerName = ReadPartnerName(im);
+                var (partnerName, partnerWorld) = ReadPartnerIdentity(im);
+                if (session.PartnerName.Length == 0 && partnerName.Length > 0)
+                    session.PartnerName = partnerName;
+                if (session.PartnerHomeWorld.Length == 0 && partnerWorld.Length > 0)
+                    session.PartnerHomeWorld = partnerWorld;
             }
 
             CurrentPartner = session.PartnerName;
@@ -325,7 +335,10 @@ internal sealed unsafe class TradeHandler : IDisposable
             TotalGilReceived += gilDelta;
             LastPartnerName = finished.PartnerName;
             LastGilReceived = gilDelta;
-            OnTradeCompleted?.Invoke(finished.PartnerName, gilDelta);
+            var whisperTarget = finished.PartnerName.Length > 0 && finished.PartnerHomeWorld.Length > 0
+                ? $"{finished.PartnerName}@{finished.PartnerHomeWorld}"
+                : string.Empty;
+            OnTradeCompleted?.Invoke(finished.PartnerName, whisperTarget, gilDelta);
         }
         catch (Exception ex)
         {
@@ -388,25 +401,68 @@ internal sealed unsafe class TradeHandler : IDisposable
         return addon->IsFullyLoaded() ? addon : null;
     }
 
-    private string ReadPartnerName(InventoryManager* im)
+    private (string Name, string HomeWorld) ReadPartnerIdentity(InventoryManager* im)
     {
-        var name = im->TradePartnerNameString;
-        if (!string.IsNullOrWhiteSpace(name))
-            return name.Trim();
+        var name = string.Empty;
+        var world = string.Empty;
 
-        var tradeAddon = GetVisibleReadyAddon(TradeAddonName);
-        if (tradeAddon != null)
+        // 优先通过 TradePartnerEntityId 从对象表解析角色名与原始服务器
+        var partnerEntityId = im->TradePartnerEntityId;
+        if (partnerEntityId is not (0 or 0xE0000000))
         {
-            var textNode = tradeAddon->GetTextNodeById(PartnerNameNodeId);
-            if (textNode != null)
+            if (objectTable.SearchByEntityId(partnerEntityId) is IPlayerCharacter pc)
             {
-                var nodeText = textNode->NodeText.ToString();
-                if (!string.IsNullOrWhiteSpace(nodeText))
-                    return nodeText.Trim();
+                name = pc.Name.TextValue.Trim();
+                world = pc.HomeWorld.ValueNullable?.Name.ExtractText().Trim() ?? string.Empty;
             }
         }
 
-        return string.Empty;
+        if (name.Length == 0)
+        {
+            var rawName = im->TradePartnerNameString;
+            if (!string.IsNullOrWhiteSpace(rawName))
+                name = rawName.Trim();
+        }
+
+        if (name.Length == 0)
+        {
+            var tradeAddon = GetVisibleReadyAddon(TradeAddonName);
+            if (tradeAddon != null)
+            {
+                var textNode = tradeAddon->GetTextNodeById(PartnerNameNodeId);
+                if (textNode != null)
+                {
+                    var nodeText = textNode->NodeText.ToString();
+                    if (!string.IsNullOrWhiteSpace(nodeText))
+                        name = nodeText.Trim();
+                }
+            }
+        }
+
+        // 兼容已带 @World 的名称
+        var atIdx = name.IndexOf('@');
+        if (atIdx > 0)
+        {
+            if (world.Length == 0)
+                world = name[(atIdx + 1)..].Trim();
+            name = name[..atIdx].Trim();
+        }
+
+        // 兜底：若仍缺少服务器名，按角色名在对象表中查找
+        if (name.Length > 0 && world.Length == 0)
+        {
+            foreach (var obj in objectTable)
+            {
+                if (obj is IPlayerCharacter pc && string.Equals(pc.Name.TextValue.Trim(), name, StringComparison.Ordinal))
+                {
+                    world = pc.HomeWorld.ValueNullable?.Name.ExtractText().Trim() ?? string.Empty;
+                    if (world.Length > 0)
+                        break;
+                }
+            }
+        }
+
+        return (name, world);
     }
 
     private static (long SendGil, long ReceiveGil) ReadTradeGil(InventoryManager* im)

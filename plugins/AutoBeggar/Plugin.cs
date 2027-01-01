@@ -24,7 +24,7 @@ public sealed class Plugin : IDalamudPlugin
     private long nextEmoteAtMs;
     private long nextMessageAtMs;
     private int sequentialIndex;
-    private (long SendAtMs, string PartnerName, long GilReceived)? pendingThank;
+    private (long SendAtMs, string PartnerName, string WhisperTarget, long GilReceived)? pendingThank;
 
     public Configuration Config { get; }
     public bool IsRunning { get; private set; }
@@ -71,6 +71,7 @@ public sealed class Plugin : IDalamudPlugin
         IClientState clientState,
         ICondition condition,
         IGameGui gameGui,
+        IObjectTable objectTable,
         IDataManager dataManager,
         IChatGui chatGui,
         IPluginLog log)
@@ -86,7 +87,7 @@ public sealed class Plugin : IDalamudPlugin
         Config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Config.Sanitize();
 
-        tradeHandler = new TradeHandler(gameGui, chatGui, dataManager, log)
+        tradeHandler = new TradeHandler(gameGui, chatGui, objectTable, dataManager, log)
         {
             OnTradeCompleted = HandleTradeCompleted,
         };
@@ -247,7 +248,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             var thank = pendingThank.Value;
             pendingThank = null;
-            SendThankYou(thank.PartnerName, thank.GilReceived);
+            SendThankYou(thank.PartnerName, thank.WhisperTarget, thank.GilReceived);
         }
 
         if (!IsRunning)
@@ -288,16 +289,16 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private void HandleTradeCompleted(string partnerName, long gilReceived)
+    private void HandleTradeCompleted(string partnerName, string whisperTarget, long gilReceived)
     {
         LastActionText = $"交易完成: {(partnerName.Length > 0 ? partnerName : "未知")} (+{gilReceived:N0})";
         if (!IsRunning || !Config.EnableThankYou)
             return;
 
-        pendingThank = (NowMs + (long)(Config.ThankDelaySeconds * 1000f), partnerName, gilReceived);
+        pendingThank = (NowMs + (long)(Config.ThankDelaySeconds * 1000f), partnerName, whisperTarget, gilReceived);
     }
 
-    private void SendThankYou(string partnerName, long gilReceived)
+    private void SendThankYou(string partnerName, string whisperTarget, long gilReceived)
     {
         try
         {
@@ -305,7 +306,7 @@ public sealed class Plugin : IDalamudPlugin
                 .Replace("{name}", partnerName.Length > 0 ? partnerName : "好心人", StringComparison.OrdinalIgnoreCase)
                 .Replace("{gil}", gilReceived.ToString("N0"), StringComparison.OrdinalIgnoreCase);
 
-            if (ChatSender.SendThankMessage(Config.ThankChannel, partnerName, text, out var sent))
+            if (ChatSender.SendThankMessage(Config.ThankChannel, whisperTarget, text, out var sent))
                 LastActionText = $"致谢: {sent}";
         }
         catch (Exception ex)
